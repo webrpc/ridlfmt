@@ -1,10 +1,10 @@
 VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo v0.0.0-dev)
 
 build:
-	go build -ldflags="-s -w -X main.version=$(VERSION)" -o ./bin/ridlfmt .
+	CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=$(VERSION)" -o ./bin/ridlfmt .
 
 install:
-	go install -ldflags="-s -w -X main.version=$(VERSION)" .
+	CGO_ENABLED=0 go install -ldflags="-s -w -X main.version=$(VERSION)" .
 
 rerun-install:
 	go run github.com/goware/rerun/cmd/rerun -watch . -ignore out -run sh -c 'make install'
