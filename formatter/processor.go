@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type form struct {
@@ -153,6 +154,24 @@ func (f *form) formatLine(line string) (string, error) {
 	f.parseSection(line)
 
 	switch f.section {
+	case sectionPathcase:
+		// Unlike the keys below, only the whitespace around the value is removed.
+		// Removing it inside would turn an invalid value such as "camel Case"
+		// into a valid one and change the paths the schema serves.
+		f.padding = 0
+		s, c := parseAndDivideInlineComment(line)
+		parts := strings.Split(s, "=")
+		if len(parts) != 2 {
+			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
+		}
+		if len(strings.Fields(parts[0])) != 1 {
+			return "", fmt.Errorf("unexpected header key %q: %s", strings.TrimSpace(parts[0]), line)
+		}
+
+		line = fmt.Sprintf("%s = %s", reduceSpacesInString(parts[0]), strings.TrimSpace(parts[1]))
+
+		line = c.appendInlineComment(line)
+
 	case sectionWebRPC:
 		fallthrough
 	case sectionName:
@@ -166,6 +185,9 @@ func (f *form) formatLine(line string) (string, error) {
 		parts := strings.Split(s, "=")
 		if len(parts) != 2 {
 			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
+		}
+		if len(strings.Fields(parts[0])) != 1 {
+			return "", fmt.Errorf("unexpected header key %q: %s", strings.TrimSpace(parts[0]), line)
 		}
 
 		line = fmt.Sprintf("%s = %s", removeSpaces(parts[0]), removeSpaces(parts[1]))
@@ -381,20 +403,34 @@ func (f *form) formatLine(line string) (string, error) {
 	return prefix + line, nil
 }
 
+// isHeaderKey reports whether line is the header line of key: the key alone, or
+// the key followed by whitespace (any Unicode space) or "=". A longer word that only starts with
+// the key, such as "pathcasex", is not that header line.
+func isHeaderKey(line, key string) bool {
+	rest, ok := strings.CutPrefix(line, key)
+	if !ok {
+		return false
+	}
+	return rest == "" || rest[0] == '=' || strings.IndexFunc(rest, unicode.IsSpace) == 0
+}
+
 func (f *form) parseSection(line string) {
 	switch {
-	case strings.HasPrefix(line, "webrpc"):
+	case isHeaderKey(line, "webrpc"):
 		f.section = sectionWebRPC
 		f.topLvlSection = sectionWebRPC
-	case strings.HasPrefix(line, "name"):
+	case isHeaderKey(line, "name"):
 		f.section = sectionName
 		f.topLvlSection = sectionName
-	case strings.HasPrefix(line, "version"):
+	case isHeaderKey(line, "version"):
 		f.section = sectionVersion
 		f.topLvlSection = sectionVersion
-	case strings.HasPrefix(line, "basepath"):
+	case isHeaderKey(line, "basepath"):
 		f.section = sectionBasepath
 		f.topLvlSection = sectionBasepath
+	case isHeaderKey(line, "pathcase"):
+		f.section = sectionPathcase
+		f.topLvlSection = sectionPathcase
 	case strings.HasPrefix(line, "import"):
 		f.section = sectionImport
 		f.topLvlSection = sectionImport

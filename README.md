@@ -57,6 +57,8 @@ service Intents
 
 RIDLFMT normalizes the route to `    + POST /intents/{intentId}` and keeps the routes in their written order.
 
+The `pathcase` header key (`literal`, `camelCase` or `PascalCase`) is formatted like `basepath`: `pathcase = camelCase`. Its value is kept as written.
+
 ## Setting in IDE
 
 ### VSCode

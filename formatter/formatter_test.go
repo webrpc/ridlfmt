@@ -69,6 +69,97 @@ struct GetUserRequest
 	assert.Equal(t, output, again)
 }
 
+func TestFormat_Pathcase(t *testing.T) {
+	input := `webrpc = v1
+name = example
+version = v1
+basepath=/v1
+   pathcase   =camelCase   # /v1/users/getUser
+
+service Users
+  -   GetUser(id: uint64) => (name: string)
+  - ListUsers() => (names: []string)
+  +GET /Users
+`
+	expected := `webrpc = v1
+name = example
+version = v1
+basepath = /v1
+pathcase = camelCase # /v1/users/getUser
+
+service Users
+  - GetUser(id: uint64) => (name: string)
+  - ListUsers() => (names: []string)
+    + GET    /Users
+`
+
+	output, err := Format(strings.NewReader(input), false)
+	require.NoError(t, err)
+	assert.Equal(t, expected, output)
+
+	again, err := Format(strings.NewReader(output), false)
+	require.NoError(t, err)
+	assert.Equal(t, output, again)
+}
+
+// A misspelled header key is not accepted as the key it starts with.
+func TestFormat_MisspelledHeaderKeyRejected(t *testing.T) {
+	for _, line := range []string{"pathcasex = camelCase", "basepaths = /v1", "names = example"} {
+		input := "webrpc = v1\nname = example\nversion = v1\n" + line + "\n"
+
+		_, err := Format(strings.NewReader(input), false)
+		require.Error(t, err, line)
+		assert.ErrorContains(t, err, "unknown section", line)
+	}
+}
+
+// A header key is one word. "name s = example" used to be joined into
+// "names = example", which the next pass rejected as an unknown section.
+func TestFormat_HeaderKeyWithExtraWordRejected(t *testing.T) {
+	for _, line := range []string{
+		"webrpc x = v1",
+		"name s = example",
+		"version 2 = v1",
+		"basepath x = /v1",
+		"pathcase x = camelCase",
+	} {
+		_, err := Format(strings.NewReader("webrpc = v1\n"+line+"\n"), false)
+		require.Error(t, err, line)
+		assert.ErrorContains(t, err, "unexpected header key", line)
+	}
+}
+
+// A value with a space is not a valid pathcase. The formatter must keep it as
+// written: joining the words would make it valid and change the served paths.
+func TestFormat_PathcaseSpacedValueKept(t *testing.T) {
+	input := `webrpc = v1
+name = example
+version = v1
+basepath = /v1
+pathcase   =   "camel Case"   # invalid on purpose
+
+service Users
+  - GetUser(id: uint64) => (name: string)
+`
+	expected := `webrpc = v1
+name = example
+version = v1
+basepath = /v1
+pathcase = "camel Case" # invalid on purpose
+
+service Users
+  - GetUser(id: uint64) => (name: string)
+`
+
+	output, err := Format(strings.NewReader(input), false)
+	require.NoError(t, err)
+	assert.Equal(t, expected, output)
+
+	again, err := Format(strings.NewReader(output), false)
+	require.NoError(t, err)
+	assert.Equal(t, output, again)
+}
+
 func TestFormat_MultipleRoutesKeepOrder(t *testing.T) {
 	input := `webrpc = v1
 

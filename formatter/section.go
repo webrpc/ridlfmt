@@ -18,6 +18,7 @@ const (
 	sectionImport
 	sectionAnnotation
 	sectionBasepath
+	sectionPathcase
 	sectionRoute
 	sectionMethodAnnotation
 	sectionMethodOption

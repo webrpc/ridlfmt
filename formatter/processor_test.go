@@ -138,6 +138,8 @@ func TestParseSection(t *testing.T) {
 		{"webrpc = v1", sectionUnknown, sectionWebRPC},
 		{"name = foo", sectionUnknown, sectionName},
 		{"version = v1", sectionUnknown, sectionVersion},
+		{"basepath = /v1", sectionUnknown, sectionBasepath},
+		{"pathcase = camelCase", sectionUnknown, sectionPathcase},
 		{"import foo", sectionUnknown, sectionImport},
 		{"# comment", sectionUnknown, sectionComment},
 		{"enum Foo: string", sectionUnknown, sectionEnum},
@@ -157,6 +159,16 @@ func TestParseSection(t *testing.T) {
 		{"type Address: string", sectionUnknown, sectionTypeAlias},
 		{"+ @ann", sectionStruct, sectionTag},
 		{"totally unknown", sectionUnknown, sectionUnknown},
+		{"webrpc=v1", sectionUnknown, sectionWebRPC},
+		{"name\t= foo", sectionUnknown, sectionName},
+		{"pathcase", sectionUnknown, sectionPathcase},
+		{"pathcase\u00a0= camelCase", sectionUnknown, sectionPathcase},
+		{"name\u00a0= foo", sectionUnknown, sectionName},
+		{"pathcasex = camelCase", sectionUnknown, sectionUnknown},
+		{"webrpcx = v1", sectionUnknown, sectionUnknown},
+		{"names = foo", sectionUnknown, sectionUnknown},
+		{"versions = v1", sectionUnknown, sectionUnknown},
+		{"basepaths = /v1", sectionUnknown, sectionUnknown},
 	}
 
 	for _, tt := range tests {
@@ -189,6 +201,64 @@ func TestFormatLine_WebRPCNameVersion(t *testing.T) {
 	t.Run("missing equal sign errors", func(t *testing.T) {
 		f := &form{}
 		_, err := f.formatLine("webrpc v1")
+		require.Error(t, err)
+	})
+}
+
+func TestFormatLine_Pathcase(t *testing.T) {
+	t.Run("value is kept as written", func(t *testing.T) {
+		for _, value := range []string{"literal", "camelCase", "PascalCase", "CAMELCASE"} {
+			f := &form{}
+			line, err := f.formatLine("pathcase   =   " + value + "   # default RPC path casing")
+			require.NoError(t, err)
+			assert.Equal(t, "pathcase = "+value+" # default RPC path casing", line)
+			assert.Equal(t, sectionPathcase, f.section)
+		}
+	})
+
+	t.Run("spaces inside the value are kept", func(t *testing.T) {
+		tests := []struct{ in, out string }{
+			{"pathcase  =  \"camel Case\"  ", "pathcase = \"camel Case\""},
+			{"pathcase=camel Case", "pathcase = camel Case"},
+			{"pathcase\t=\tcamel   Case\t# not a valid value", "pathcase = camel   Case # not a valid value"},
+		}
+		for _, tt := range tests {
+			f := &form{}
+			line, err := f.formatLine(tt.in)
+			require.NoError(t, err)
+			assert.Equal(t, tt.out, line)
+		}
+	})
+
+	t.Run("non-breaking space after the key is removed", func(t *testing.T) {
+		f := &form{}
+		line, err := f.formatLine("pathcase\u00a0=\u00a0camelCase")
+		require.NoError(t, err)
+		assert.Equal(t, "pathcase = camelCase", line)
+
+		// Inside the value it is kept, like any other character.
+		f = &form{}
+		line, err = f.formatLine("pathcase\u00a0= camel\u00a0Case")
+		require.NoError(t, err)
+		assert.Equal(t, "pathcase = camel\u00a0Case", line)
+	})
+
+	t.Run("missing equal sign errors", func(t *testing.T) {
+		f := &form{}
+		_, err := f.formatLine("pathcase camelCase")
+		require.Error(t, err)
+	})
+
+	t.Run("extra word in the key errors", func(t *testing.T) {
+		f := &form{}
+		_, err := f.formatLine("pathcase x = camelCase")
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "unexpected header key")
+	})
+
+	t.Run("second equal sign errors", func(t *testing.T) {
+		f := &form{}
+		_, err := f.formatLine("pathcase = camelCase = x")
 		require.Error(t, err)
 	})
 }
