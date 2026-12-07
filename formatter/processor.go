@@ -153,6 +153,21 @@ func (f *form) formatLine(line string) (string, error) {
 	f.parseSection(line)
 
 	switch f.section {
+	case sectionPathcase:
+		// Unlike the keys below, only the whitespace around the value is removed.
+		// Removing it inside would turn an invalid value such as "camel Case"
+		// into a valid one and change the paths the schema serves.
+		f.padding = 0
+		s, c := parseAndDivideInlineComment(line)
+		parts := strings.Split(s, "=")
+		if len(parts) != 2 {
+			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
+		}
+
+		line = fmt.Sprintf("%s = %s", removeSpaces(parts[0]), strings.TrimSpace(parts[1]))
+
+		line = c.appendInlineComment(line)
+
 	case sectionWebRPC:
 		fallthrough
 	case sectionName:
@@ -160,8 +175,6 @@ func (f *form) formatLine(line string) (string, error) {
 	case sectionVersion:
 		fallthrough
 	case sectionBasepath:
-		fallthrough
-	case sectionPathcase:
 		f.padding = 0
 		line = reduceSpaces(line)
 		s, c := parseAndDivideInlineComment(line)

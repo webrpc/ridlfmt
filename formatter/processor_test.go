@@ -206,9 +206,29 @@ func TestFormatLine_Pathcase(t *testing.T) {
 		}
 	})
 
+	t.Run("spaces inside the value are kept", func(t *testing.T) {
+		tests := []struct{ in, out string }{
+			{"pathcase  =  \"camel Case\"  ", "pathcase = \"camel Case\""},
+			{"pathcase=camel Case", "pathcase = camel Case"},
+			{"pathcase\t=\tcamel   Case\t# not a valid value", "pathcase = camel   Case # not a valid value"},
+		}
+		for _, tt := range tests {
+			f := &form{}
+			line, err := f.formatLine(tt.in)
+			require.NoError(t, err)
+			assert.Equal(t, tt.out, line)
+		}
+	})
+
 	t.Run("missing equal sign errors", func(t *testing.T) {
 		f := &form{}
 		_, err := f.formatLine("pathcase camelCase")
+		require.Error(t, err)
+	})
+
+	t.Run("second equal sign errors", func(t *testing.T) {
+		f := &form{}
+		_, err := f.formatLine("pathcase = camelCase = x")
 		require.Error(t, err)
 	})
 }

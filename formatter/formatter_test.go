@@ -102,6 +102,37 @@ service Users
 	assert.Equal(t, output, again)
 }
 
+// A value with a space is not a valid pathcase. The formatter must keep it as
+// written: joining the words would make it valid and change the served paths.
+func TestFormat_PathcaseSpacedValueKept(t *testing.T) {
+	input := `webrpc = v1
+name = example
+version = v1
+basepath = /v1
+pathcase   =   "camel Case"   # invalid on purpose
+
+service Users
+  - GetUser(id: uint64) => (name: string)
+`
+	expected := `webrpc = v1
+name = example
+version = v1
+basepath = /v1
+pathcase = "camel Case" # invalid on purpose
+
+service Users
+  - GetUser(id: uint64) => (name: string)
+`
+
+	output, err := Format(strings.NewReader(input), false)
+	require.NoError(t, err)
+	assert.Equal(t, expected, output)
+
+	again, err := Format(strings.NewReader(output), false)
+	require.NoError(t, err)
+	assert.Equal(t, output, again)
+}
+
 func TestFormat_MultipleRoutesKeepOrder(t *testing.T) {
 	input := `webrpc = v1
 
