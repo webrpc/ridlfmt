@@ -635,19 +635,21 @@ struct Request
 `,
 		},
 		{
-			name: "reserved success stays above while ordinary annotations move",
+			name: "legacy success migrates only on routed methods",
 			before: `service Example
   @success:201 @internal # belongs to internal
   - Ping()
   @public @success:204 # belongs to success
   - Status()
+    + POST /items
 `,
 			after: `service Example
     @success:201
   - Ping()
     + @internal # belongs to internal
-    @success:204 # belongs to success
   - Status()
+    + POST   /items
+    + success 204 # belongs to success
     + @public
 `,
 		},

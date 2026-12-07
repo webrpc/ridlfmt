@@ -43,8 +43,8 @@ func newPendingAnnotation(tokens []string, c *comment, padding int) pendingAnnot
 		if i == len(tokens)-1 {
 			inline = c
 		}
-		// webrpc reserves + @success. Unlike the legacy annotation,
-		// + success changes HTTP status handling and requires a route.
+		// Keep @success above the signature until orderMethodBlocks can
+		// check whether the formatted method can declare + success.
 		if name, _, _ := strings.Cut(t, ":"); name == "@success" {
 			p.success = inline.appendInlineComment(indent + t)
 			continue

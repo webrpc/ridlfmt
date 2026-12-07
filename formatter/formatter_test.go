@@ -369,17 +369,31 @@ service Users
 	assert.Equal(t, output, again)
 }
 
-func TestFormat_AboveMethodSuccessStaysAnAnnotation(t *testing.T) {
-	for _, route := range []string{"", "    + GET    /ping\n"} {
-		const header = "webrpc = v1\n\nservice Users\n"
-		input := header + "  @internal\n  @success:\"200|201\" # statuses\n  - Ping()\n" + route
-		want := header + "    @success:\"200|201\" # statuses\n  - Ping()\n" + route + "    + @internal\n"
-		got, err := Format(strings.NewReader(input), false)
-		require.NoError(t, err)
-		assert.Equal(t, want, got)
-		again, err := Format(strings.NewReader(got), false)
-		require.NoError(t, err)
-		assert.Equal(t, got, again)
+func TestFormat_AboveMethodSuccessMigration(t *testing.T) {
+	for _, tc := range []struct {
+		name, annotation, method, options, wantAnnotation, wantOptions string
+	}{
+		{"routed", `@success:"200|201" # statuses`, "- Ping()", "    + GET /ping\n", "", "    + GET    /ping\n    + success 200|201 # statuses\n"},
+		{"inline route", "@success:201", "- Ping() + POST /ping", "", "", "    + POST   /ping\n    + success 201\n"},
+		{"unrouted", "@success:201", "- Ping()", "", "    @success:201\n", ""},
+		{"existing success", "@success:201", "- Ping()", "    + GET /ping\n    + success 202\n", "    @success:201\n", "    + GET    /ping\n    + success 202\n"},
+		{"invalid status", "@success:404", "- Ping()", "    + GET /ping\n", "    @success:404\n", "    + GET    /ping\n"},
+		{"duplicate allowed status", "@success:200|200", "- Ping()", "    + GET /ping\n", "    @success:200|200\n", "    + GET    /ping\n"},
+		{"bodyless status on empty response", "@success:204", "- Ping()", "    + GET /ping\n", "", "    + GET    /ping\n    + success 204\n"},
+		{"bodyless status on method with outputs", "@success:204", "- Ping() => (ok: bool)", "    + GET /ping\n", "    @success:204\n", "    + GET    /ping\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const header = "service Users\n"
+			input := header + "  @internal\n  " + tc.annotation + "\n  " + tc.method + "\n" + tc.options
+			wantMethod, _, _ := strings.Cut(tc.method, " + ")
+			want := header + tc.wantAnnotation + "  " + wantMethod + "\n" + tc.wantOptions + "    + @internal\n"
+			got, err := Format(strings.NewReader(input), false)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+			again, err := Format(strings.NewReader(got), false)
+			require.NoError(t, err)
+			assert.Equal(t, got, again)
+		})
 	}
 }
 
