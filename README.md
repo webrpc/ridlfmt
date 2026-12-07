@@ -55,9 +55,9 @@ service Intents
       + POST /Intents/CommitIntent     # backward-compatible with pre-REST API route.
 ```
 
-RIDLFMT normalizes route spacing without changing the written order, even when
-the verbs differ. webRPC treats the first route as canonical, so declare it
-before any aliases.
+RIDLFMT sorts routes by verb: `GET`, `QUERY`, `POST`, `PUT`, `PATCH`, `DELETE`.
+Routes with the same verb keep their written order. webrpc uses the first
+route in the formatted schema as the generated client's canonical route.
 
 The `pathcase` header key (`literal`, `camelCase` or `PascalCase`) is formatted like `basepath`: `pathcase = camelCase`. Its value is kept as written.
 

@@ -74,7 +74,7 @@ struct Req
 `,
 		},
 		{
-			name: "same-line method options keep docs and canonical route",
+			name: "same-line method options keep docs and use predefined verb order",
 			input: `service Example
  - Search(q:string)+ QUERY /search # method docs
    + GET /search
@@ -85,8 +85,8 @@ struct Req
 `,
 			want: `service Example
   - Search(q: string) # method docs
-    + QUERY  /search
     + GET    /search
+    + QUERY  /search
   - Ping() # method docs
     + @note = "literal ) + #"
   - Routed()

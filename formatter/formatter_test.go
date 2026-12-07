@@ -160,7 +160,7 @@ service Users
 	assert.Equal(t, output, again)
 }
 
-func TestFormat_MultipleRoutesKeepOrder(t *testing.T) {
+func TestFormat_MultipleRoutesKeepOrderWithinVerb(t *testing.T) {
 	input := `webrpc = v1
 
 service Intents
@@ -174,9 +174,9 @@ service Intents
 
 service Intents
   - CommitIntent(CommitIntentRequest) => (CommitIntentResponse)
+    + GET    /intents/{intentId}
     + POST   /intents/{intentId} # REST
     + POST   /Intents/CommitIntent # backward-compatible with pre-REST API route.
-    + GET    /intents/{intentId}
   - Ping()
 `
 
@@ -624,7 +624,7 @@ func TestFormat_AnnotationsAfterEveryRouteVerb(t *testing.T) {
 	}
 }
 
-func TestFormat_RoutesKeepWrittenOrderBeforeOptionsAndAnnotations(t *testing.T) {
+func TestFormat_RoutesSortedByHTTPVerb(t *testing.T) {
 	input := `service Users
   @auth:ApiKeyAuth
   - GetUser(userID:uint64) => (user:User)
@@ -650,16 +650,16 @@ func TestFormat_RoutesKeepWrittenOrderBeforeOptionsAndAnnotations(t *testing.T) 
 `
 	expected := `service Users
   - GetUser(userID: uint64) => (user: User)
-    + QUERY  /users/search
-    + DELETE /users/{userID}
-    + PATCH  /users/{userID}
-    + PUT    /users/{userID}
-    # Compatibility route
-    + POST   /ExampleService/GetUser # compatibility route
     + GET    /users/{userID}
-    + POST   /users/{userID} # second POST stays second
     # Another GET
     + GET    /users # second GET stays second
+    + QUERY  /users/search
+    # Compatibility route
+    + POST   /ExampleService/GetUser # compatibility route
+    + POST   /users/{userID} # second POST stays second
+    + PUT    /users/{userID}
+    + PATCH  /users/{userID}
+    + DELETE /users/{userID}
     + success 200
     + error   UserNotFound|InvalidName
     + @auth = ApiKeyAuth
@@ -667,8 +667,8 @@ func TestFormat_RoutesKeepWrittenOrderBeforeOptionsAndAnnotations(t *testing.T) 
 
   # Separate method
   - Other()
-    + POST   /other
     + GET    /other
+    + POST   /other
     + @public
 `
 	for _, sortErrors := range []bool{false, true} {
