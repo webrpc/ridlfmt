@@ -113,6 +113,22 @@ func TestFormat_MisspelledHeaderKeyRejected(t *testing.T) {
 	}
 }
 
+// A header key is one word. "name s = example" used to be joined into
+// "names = example", which the next pass rejected as an unknown section.
+func TestFormat_HeaderKeyWithExtraWordRejected(t *testing.T) {
+	for _, line := range []string{
+		"webrpc x = v1",
+		"name s = example",
+		"version 2 = v1",
+		"basepath x = /v1",
+		"pathcase x = camelCase",
+	} {
+		_, err := Format(strings.NewReader("webrpc = v1\n"+line+"\n"), false)
+		require.Error(t, err, line)
+		assert.ErrorContains(t, err, "unexpected header key", line)
+	}
+}
+
 // A value with a space is not a valid pathcase. The formatter must keep it as
 // written: joining the words would make it valid and change the served paths.
 func TestFormat_PathcaseSpacedValueKept(t *testing.T) {

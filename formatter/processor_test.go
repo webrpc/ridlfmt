@@ -249,6 +249,13 @@ func TestFormatLine_Pathcase(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("extra word in the key errors", func(t *testing.T) {
+		f := &form{}
+		_, err := f.formatLine("pathcase x = camelCase")
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "unexpected header key")
+	})
+
 	t.Run("second equal sign errors", func(t *testing.T) {
 		f := &form{}
 		_, err := f.formatLine("pathcase = camelCase = x")

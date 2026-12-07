@@ -164,6 +164,9 @@ func (f *form) formatLine(line string) (string, error) {
 		if len(parts) != 2 {
 			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
 		}
+		if len(strings.Fields(parts[0])) != 1 {
+			return "", fmt.Errorf("unexpected header key %q: %s", strings.TrimSpace(parts[0]), line)
+		}
 
 		line = fmt.Sprintf("%s = %s", reduceSpacesInString(parts[0]), strings.TrimSpace(parts[1]))
 
@@ -182,6 +185,9 @@ func (f *form) formatLine(line string) (string, error) {
 		parts := strings.Split(s, "=")
 		if len(parts) != 2 {
 			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
+		}
+		if len(strings.Fields(parts[0])) != 1 {
+			return "", fmt.Errorf("unexpected header key %q: %s", strings.TrimSpace(parts[0]), line)
 		}
 
 		line = fmt.Sprintf("%s = %s", removeSpaces(parts[0]), removeSpaces(parts[1]))
