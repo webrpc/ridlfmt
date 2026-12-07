@@ -285,13 +285,12 @@ service Users
 	expected := `webrpc = v1
 
 service Users
-  ## note
   - Get(GetUserRequest) => (GetUserResponse)
     + GET    /users/{id}
     + success 200 # ok
     + @internal
     + @public
-    + @stringo = " a b "
+    + @stringo = " a b " ## note
     + @auth = admin
   - Ping()
     + @deprecated = "Use PingV2 instead."
@@ -407,14 +406,13 @@ service Users
   - Previous()
 
   # Get documentation
-  # keep this comment
   - Get() # method comment
     + GET    /users
     + @description = "Contact @support # for help"
     + @internal
     + @email = user@example.com
     + @auth = ApiKeyAuth
-    + @note = "say \"@hello\" to Žan"
+    + @note = "say \"@hello\" to Žan" # keep this comment
     + @cache = enabled
 
   - Next()

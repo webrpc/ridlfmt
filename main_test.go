@@ -699,17 +699,15 @@ error 4  UserTooYoung ""               HTTP 404
 error 20 UserNotFound "User not found" HTTP 404
 
 service ExampleService # oof
-  ## dadsadadsa
   - Ping()
     + @deprecated = Pong
     + @auth = ApiKeyAuth
-    + @whodsa = "J    W    T"
+    + @whodsa = "J    W    T" ## dadsadadsa
   - Status() => (status: bool)
-  ##    multiple hashes and spaces
   - Version() => (version: Version)
     + @internal
     + @public
-    + @stringo = " string with spaces  "
+    + @stringo = " string with spaces  " ##    multiple hashes and spaces
   - GetUser(header: map<string,string>, userID: uint64) => (code: uint32, user: User)
     + @public
   - FindUser(s: SearchFilter) => (name: string, user: User) ###! last

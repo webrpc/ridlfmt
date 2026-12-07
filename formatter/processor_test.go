@@ -508,14 +508,14 @@ func TestFormatLine_AnnotationMigration(t *testing.T) {
     + @glob = C:\my dir`, line)
 	})
 
-	t.Run("inline annotation documentation stays above the method", func(t *testing.T) {
+	t.Run("inline comment stays on the last migrated annotation", func(t *testing.T) {
 		f := &form{topLvlSection: sectionService}
 		_, err := f.formatLine(`@internal @public @stringo:" a b " ## note`)
 		require.NoError(t, err)
 
 		line, err := f.formatLine("- Get()")
 		require.NoError(t, err)
-		assert.Equal(t, "  ## note\n  - Get()\n    + @internal\n    + @public\n    + @stringo = \" a b \"", line)
+		assert.Equal(t, "  - Get()\n    + @internal\n    + @public\n    + @stringo = \" a b \" ## note", line)
 	})
 
 	t.Run("success stays an above-method annotation", func(t *testing.T) {
@@ -532,13 +532,13 @@ func TestFormatLine_AnnotationMigration(t *testing.T) {
 
 	t.Run("only reserved success stays above the method", func(t *testing.T) {
 		f := &form{topLvlSection: sectionService}
-		line, err := f.formatLine("@internal @success:201")
+		line, err := f.formatLine("@success:201 @internal # internal only")
 		require.NoError(t, err)
 		assert.Empty(t, line)
 
 		line, err = f.formatLine("- Create()")
 		require.NoError(t, err)
-		assert.Equal(t, "    @success:201\n  - Create()\n    + @internal", line)
+		assert.Equal(t, "    @success:201\n  - Create()\n    + @internal # internal only", line)
 	})
 
 	t.Run("colon inside a quoted value stays in the value", func(t *testing.T) {

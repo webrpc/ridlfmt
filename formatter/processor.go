@@ -31,21 +31,25 @@ type pendingAnnotation struct {
 	before  []string
 	lines   []string
 	success string
-	comment *comment
 }
 
 func newPendingAnnotation(tokens []string, c *comment, padding int) pendingAnnotation {
 	indent := strings.Repeat(" ", padding)
 
-	p := pendingAnnotation{old: c.appendInlineComment(indent + strings.Join(tokens, " ")), comment: c}
-	for _, t := range tokens {
+	p := pendingAnnotation{old: c.appendInlineComment(indent + strings.Join(tokens, " "))}
+	for i, t := range tokens {
+		// The source line's inline comment belongs to its last annotation.
+		var inline *comment
+		if i == len(tokens)-1 {
+			inline = c
+		}
 		// webrpc reserves + @success. Unlike the legacy annotation,
 		// + success changes HTTP status handling and requires a route.
 		if name, _, _ := strings.Cut(t, ":"); name == "@success" {
-			p.success = indent + t
+			p.success = inline.appendInlineComment(indent + t)
 			continue
 		}
-		p.lines = append(p.lines, fmt.Sprintf("%s+ %s", indent, formatAnnotationToken(t)))
+		p.lines = append(p.lines, inline.appendInlineComment(indent+"+ "+formatAnnotationToken(t)))
 	}
 
 	return p
@@ -226,9 +230,13 @@ func (f *form) formatLine(line string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			line = c.appendInlineComment(indent + method)
-			if meta != "" {
-				line += "\n" + formatServiceMeta(meta, 4)
+			if meta != "" && isMethodAnnotationLine(meta) {
+				line = indent + method + "\n" + c.appendInlineComment(formatMethodAnnotation(meta, 4))
+			} else {
+				line = c.appendInlineComment(indent + method)
+				if meta != "" {
+					line += "\n" + formatServiceMeta(meta, 4)
+				}
 			}
 			if len(f.pending) > 0 {
 				var annotations []string
@@ -456,9 +464,7 @@ func (f *form) migratePending() (string, []string) {
 			f.trailer = nil
 		}
 		if p.success != "" {
-			prefix.WriteString(p.comment.appendInlineComment(p.success) + "\n")
-		} else if p.comment != nil {
-			prefix.WriteString("  " + p.comment.getString() + "\n")
+			prefix.WriteString(p.success + "\n")
 		}
 		lines = append(lines, p.lines...)
 	}

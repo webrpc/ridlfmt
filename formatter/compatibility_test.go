@@ -74,11 +74,11 @@ struct Req
 `,
 		},
 		{
-			name: "same-line method options keep docs and use predefined verb order",
+			name: "same-line options keep comments and use predefined verb order",
 			input: `service Example
  - Search(q:string)+ QUERY /search # method docs
    + GET /search
- - Ping() + @note = "literal ) + #" # method docs
+ - Ping() + @note = "literal ) + #" # annotation comment
  - Routed() + success 201
    + POST /routed
  - Fails() + error NotFound
@@ -87,8 +87,8 @@ struct Req
   - Search(q: string) # method docs
     + GET    /search
     + QUERY  /search
-  - Ping() # method docs
-    + @note = "literal ) + #"
+  - Ping()
+    + @note = "literal ) + #" # annotation comment
   - Routed()
     + POST   /routed
     + success 201
