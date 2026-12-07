@@ -8,7 +8,9 @@ type ridlError struct {
 	code          int
 	name          string
 	description   string
+	bareMessage   bool
 	httpCode      int
+	hasHTTP       bool
 	inlineComment *comment
 }
 
@@ -28,8 +30,10 @@ func (e ridlErrors) getLenghts() (codeLen, nameLen, descLen, httpLen int) {
 			nameLen = len(err.name)
 		}
 
-		if len(err.description) > descLen {
-			descLen = len(err.description)
+		if width := len(err.description); err.bareMessage {
+			descLen = max(descLen, width)
+		} else {
+			descLen = max(descLen, width+2)
 		}
 
 		if len(fmt.Sprintf("%d", err.httpCode)) > httpLen {

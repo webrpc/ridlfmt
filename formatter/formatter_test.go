@@ -174,9 +174,9 @@ service Intents
 
 service Intents
   - CommitIntent(CommitIntentRequest) => (CommitIntentResponse)
-    + GET    /intents/{intentId}
     + POST   /intents/{intentId} # REST
     + POST   /Intents/CommitIntent # backward-compatible with pre-REST API route.
+    + GET    /intents/{intentId}
   - Ping()
 `
 
@@ -285,12 +285,10 @@ service Users
 	expected := `webrpc = v1
 
 service Users
+    @internal @public @stringo:" a b " ## note
   - Get(GetUserRequest) => (GetUserResponse)
     + GET    /users/{id}
     + success 200 # ok
-    + @internal
-    + @public
-    + @stringo = " a b " ## note
     + @auth = admin
   - Ping()
     + @deprecated = "Use PingV2 instead."
@@ -369,26 +367,17 @@ service Users
 	assert.Equal(t, output, again)
 }
 
-func TestFormat_AboveMethodSuccessMigration(t *testing.T) {
-	tests := []struct {
-		name, annotations, options string
-	}{
-		{"success after annotation", "  @internal\n  @success:200\n", "    + GET    /ping\n    + success 200\n    + @internal\n"},
-		{"success before annotation", "  @success:200\n  @internal\n", "    + GET    /ping\n    + success 200\n    + @internal\n"},
-		{"success on same line", "  @internal @success:200 @public\n", "    + GET    /ping\n    + success 200\n    + @internal\n    + @public\n"},
-		{"quoted success codes", "  @success:\"200|201\" # statuses\n", "    + GET    /ping\n    + success 200|201 # statuses\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			input := "webrpc = v1\n\nservice Users\n" + tt.annotations + "  - Ping()\n    + GET    /ping\n"
-			expected := "webrpc = v1\n\nservice Users\n  - Ping()\n" + tt.options
-			output, err := Format(strings.NewReader(input), false)
-			require.NoError(t, err)
-			assert.Equal(t, expected, output)
-			again, err := Format(strings.NewReader(output), false)
-			require.NoError(t, err)
-			assert.Equal(t, output, again)
-		})
+func TestFormat_AboveMethodSuccessStaysAnAnnotation(t *testing.T) {
+	for _, route := range []string{"", "    + GET    /ping\n"} {
+		const header = "webrpc = v1\n\nservice Users\n"
+		input := header + "  @internal\n  @success:\"200|201\" # statuses\n  - Ping()\n" + route
+		want := header + "    @internal\n    @success:\"200|201\" # statuses\n  - Ping()\n" + route
+		got, err := Format(strings.NewReader(input), false)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+		again, err := Format(strings.NewReader(got), false)
+		require.NoError(t, err)
+		assert.Equal(t, got, again)
 	}
 }
 
@@ -414,14 +403,12 @@ service Users
 service Users
   - Previous()
 
-  # Get documentation
+    # Get documentation
+    @description:"Contact @support # for help" @internal
+    @email:user@example.com @auth:ApiKeyAuth
+    @note:"say \"@hello\" to Žan" # keep this comment
   - Get() # method comment
     + GET    /users
-    + @description = "Contact @support # for help"
-    + @internal
-    + @email = user@example.com
-    + @auth = ApiKeyAuth
-    + @note = "say \"@hello\" to Žan" # keep this comment
     + @cache = enabled
 
   - Next()
@@ -491,7 +478,7 @@ func TestFormat_AnnotationStashOrdering(t *testing.T) {
 		{
 			"comment between the annotation and the method",
 			"webrpc = v1\n\nservice Users\n  @public\n  # after\n  - Get()\n",
-			"webrpc = v1\n\nservice Users\n  - Get()\n    + @public\n    # after\n",
+			"webrpc = v1\n\nservice Users\n    @public\n    # after\n  - Get()\n",
 		},
 		{
 			"annotation block at EOF",
@@ -631,7 +618,7 @@ func TestFormat_AnnotationsAfterEveryRouteVerb(t *testing.T) {
 	}
 }
 
-func TestFormat_RoutesSortedByHTTPVerb(t *testing.T) {
+func TestFormat_RoutesKeepWrittenOrderBeforeOptionsAndAnnotations(t *testing.T) {
 	input := `service Users
   @auth:ApiKeyAuth
   - GetUser(userID:uint64) => (user:User)
@@ -657,16 +644,16 @@ func TestFormat_RoutesSortedByHTTPVerb(t *testing.T) {
 `
 	expected := `service Users
   - GetUser(userID: uint64) => (user: User)
-    + GET    /users/{userID}
-    # Another GET
-    + GET    /users # second GET stays second
     + QUERY  /users/search
+    + DELETE /users/{userID}
+    + PATCH  /users/{userID}
+    + PUT    /users/{userID}
     # Compatibility route
     + POST   /ExampleService/GetUser # compatibility route
+    + GET    /users/{userID}
     + POST   /users/{userID} # second POST stays second
-    + PUT    /users/{userID}
-    + PATCH  /users/{userID}
-    + DELETE /users/{userID}
+    # Another GET
+    + GET    /users # second GET stays second
     + success 200
     + error   UserNotFound|InvalidName
     + @auth = ApiKeyAuth
@@ -674,8 +661,8 @@ func TestFormat_RoutesSortedByHTTPVerb(t *testing.T) {
 
   # Separate method
   - Other()
-    + GET    /other
     + POST   /other
+    + GET    /other
     + @public
 `
 	for _, sortErrors := range []bool{false, true} {
@@ -712,7 +699,8 @@ func TestFormat_LegacyMethodErrors(t *testing.T) {
 			output, err := Format(strings.NewReader(input), false)
 			require.NoError(t, err)
 			assert.NotContains(t, output, " errors ")
-			assert.Contains(t, output, " # scoped errors\n    + GET    /users/{id}\n    + success 200|201\n    + error   NotFound|Unauthorized\n    + error   RateLimited\n    + @internal\n")
+			assert.Contains(t, output, "    @internal\n  - ")
+			assert.Contains(t, output, " # scoped errors\n    + GET    /users/{id}\n    + success 200|201\n    + error   NotFound|Unauthorized\n    + error   RateLimited\n")
 			again, err := Format(strings.NewReader(output), false)
 			require.NoError(t, err)
 			assert.Equal(t, output, again)

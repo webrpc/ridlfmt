@@ -53,7 +53,7 @@ func TestRidlErrors_GetLenghts(t *testing.T) {
 		codeLen, nameLen, descLen, httpLen := errs.getLenghts()
 		assert.Equal(t, 3, codeLen)
 		assert.Equal(t, len("LongerName"), nameLen)
-		assert.Equal(t, len("a longer description"), descLen)
+		assert.Equal(t, len(`"a longer description"`), descLen)
 		assert.Equal(t, 3, httpLen)
 	})
 }

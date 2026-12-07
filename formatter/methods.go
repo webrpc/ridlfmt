@@ -1,12 +1,9 @@
 package formatter
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
-// orderMethodBlocks sorts routes by HTTP verb, followed by method options
-// and annotations. Routes with the same verb retain their written order.
+// orderMethodBlocks groups routes in written order, followed by method options
+// and annotations.
 // It runs after formatting so migrated and existing annotations are ordered
 // together, including methods whose signature contains a legacy errors clause.
 func orderMethodBlocks(input string) string {
@@ -51,13 +48,8 @@ func orderMethodBlocks(input string) string {
 	return strings.Join(output, "\n")
 }
 
-type methodRoute struct {
-	verb  string
-	lines []string
-}
-
 func orderMethodOptions(block []string) []string {
-	var routes []methodRoute
+	var routes []string
 	var success, errors, options, annotations, comments []string
 	for _, line := range block {
 		trimmed := strings.TrimSpace(line)
@@ -65,11 +57,11 @@ func orderMethodOptions(block []string) []string {
 			comments = append(comments, line)
 			continue
 		}
-		// Leading comments travel with their option or annotation. Trailing
+		// Leading comments travel with their route, option, or annotation. Trailing
 		// comments and blank lines stay at the end, above the next declaration.
 		if isRouteLine(trimmed) {
-			verb := strings.Fields(strings.TrimPrefix(trimmed, "+"))[0]
-			routes = append(routes, methodRoute{verb: verb, lines: append(comments, line)})
+			routes = append(routes, comments...)
+			routes = append(routes, line)
 		} else if name, _, ok := parseMethodOption(trimmed); ok {
 			if name == "success" {
 				success = append(success, comments...)
@@ -87,13 +79,7 @@ func orderMethodOptions(block []string) []string {
 		}
 		comments = nil
 	}
-	slices.SortStableFunc(routes, func(a, b methodRoute) int {
-		return slices.Index(routeVerbs, a.verb) - slices.Index(routeVerbs, b.verb)
-	})
-	var result []string
-	for _, route := range routes {
-		result = append(result, route.lines...)
-	}
+	result := routes
 	result = append(result, success...)
 	result = append(result, errors...)
 	result = append(result, options...)

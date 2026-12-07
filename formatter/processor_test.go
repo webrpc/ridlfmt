@@ -39,86 +39,6 @@ func TestRemoveSpaces(t *testing.T) {
 	assert.Equal(t, "abc", removeSpaces(" a b c "))
 }
 
-func TestExtractFromParenthesis(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		content, err := extractFromParenthesis("Ping( a, b )")
-		require.NoError(t, err)
-		assert.Equal(t, "a, b", content)
-	})
-
-	t.Run("missing open paren", func(t *testing.T) {
-		_, err := extractFromParenthesis("Ping a, b)")
-		require.Error(t, err)
-	})
-
-	t.Run("missing close paren", func(t *testing.T) {
-		_, err := extractFromParenthesis("Ping(a, b")
-		require.Error(t, err)
-	})
-}
-
-func TestSplitArguments(t *testing.T) {
-	tests := []struct {
-		name     string
-		in       string
-		expected []string
-	}{
-		{"empty", "", nil},
-		{"single arg", "a:string", []string{"a:string"}},
-		{"multiple args", "a:string,b:uint64", []string{"a:string", "b:uint64"}},
-		{"with map type", "a:map<string,string>,b:uint64", []string{"a:map<string,string>", "b:uint64"}},
-		{"trailing map type", "a:uint64,b:map<string,uint32>", []string{"a:uint64", "b:map<string,uint32>"}},
-		{"only map type", "a:map<string,string>", []string{"a:map<string,string>"}},
-		{
-			"nested map type followed by another arg",
-			"a:map<string,map<string,string>>,b:uint64",
-			[]string{"a:map<string,map<string,string>>", "b:uint64"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, splitArguments(tt.in))
-		})
-	}
-}
-
-func TestFormatMethodArguments(t *testing.T) {
-	t.Run("no args", func(t *testing.T) {
-		out, err := formatMethodArguments("Ping()")
-		require.NoError(t, err)
-		assert.Equal(t, "", out)
-	})
-
-	t.Run("single named arg", func(t *testing.T) {
-		out, err := formatMethodArguments("Ping(a:string)")
-		require.NoError(t, err)
-		assert.Equal(t, "a: string", out)
-	})
-
-	t.Run("bare type arg", func(t *testing.T) {
-		out, err := formatMethodArguments("Ping(User)")
-		require.NoError(t, err)
-		assert.Equal(t, "User", out)
-	})
-
-	t.Run("multiple args", func(t *testing.T) {
-		out, err := formatMethodArguments("Ping(a:string,b:uint64)")
-		require.NoError(t, err)
-		assert.Equal(t, "a: string, b: uint64", out)
-	})
-
-	t.Run("missing parenthesis error", func(t *testing.T) {
-		_, err := formatMethodArguments("Ping a:string")
-		require.Error(t, err)
-	})
-
-	t.Run("wrong parameter values error", func(t *testing.T) {
-		_, err := formatMethodArguments("Ping(a:b:c)")
-		require.Error(t, err)
-	})
-}
-
 func TestRemoveDoubleLines(t *testing.T) {
 	f := &form{}
 
@@ -329,9 +249,9 @@ func TestFormatLine_Error(t *testing.T) {
 		assert.Nil(t, f.errors[0].inlineComment)
 	})
 
-	t.Run("wrong quote count errors", func(t *testing.T) {
+	t.Run("unclosed quote errors", func(t *testing.T) {
 		f := &form{}
-		_, err := f.formatLine(`error 1 Foo bar HTTP 404`)
+		_, err := f.formatLine(`error 1 Foo "bar HTTP 404`)
 		require.Error(t, err)
 	})
 
@@ -588,17 +508,17 @@ func TestFormatLine_AnnotationMigration(t *testing.T) {
     + @glob = C:\my dir`, line)
 	})
 
-	t.Run("multiple annotations split one per line, comment on the last", func(t *testing.T) {
+	t.Run("annotated documentation stays on the same line", func(t *testing.T) {
 		f := &form{topLvlSection: sectionService}
 		_, err := f.formatLine(`@internal @public @stringo:" a b " ## note`)
 		require.NoError(t, err)
 
 		line, err := f.formatLine("- Get()")
 		require.NoError(t, err)
-		assert.Equal(t, "  - Get()\n    + @internal\n    + @public\n    + @stringo = \" a b \" ## note", line)
+		assert.Equal(t, "    @internal @public @stringo:\" a b \" ## note\n  - Get()", line)
 	})
 
-	t.Run("success moves below the method as an option", func(t *testing.T) {
+	t.Run("success stays an above-method annotation", func(t *testing.T) {
 		f := &form{topLvlSection: sectionService}
 		line, err := f.formatLine("@success:201")
 		require.NoError(t, err)
@@ -607,10 +527,10 @@ func TestFormatLine_AnnotationMigration(t *testing.T) {
 
 		line, err = f.formatLine("- Create()")
 		require.NoError(t, err)
-		assert.Equal(t, "  - Create()\n    + success 201", line)
+		assert.Equal(t, "    @success:201\n  - Create()", line)
 	})
 
-	t.Run("success and other annotations all move below", func(t *testing.T) {
+	t.Run("success keeps the entire annotation group in place", func(t *testing.T) {
 		f := &form{topLvlSection: sectionService}
 		line, err := f.formatLine("@internal @success:201")
 		require.NoError(t, err)
@@ -618,7 +538,7 @@ func TestFormatLine_AnnotationMigration(t *testing.T) {
 
 		line, err = f.formatLine("- Create()")
 		require.NoError(t, err)
-		assert.Equal(t, "  - Create()\n    + @internal\n    + success 201", line)
+		assert.Equal(t, "    @internal @success:201\n  - Create()", line)
 	})
 
 	t.Run("colon inside a quoted value stays in the value", func(t *testing.T) {

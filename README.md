@@ -55,9 +55,16 @@ service Intents
       + POST /Intents/CommitIntent     # backward-compatible with pre-REST API route.
 ```
 
-RIDLFMT normalizes the route to `    + POST /intents/{intentId}` and keeps the routes in their written order.
+RIDLFMT normalizes route spacing without changing the written order, even when
+the verbs differ. webRPC treats the first route as canonical, so declare it
+before any aliases.
 
 The `pathcase` header key (`literal`, `camelCase` or `PascalCase`) is formatted like `basepath`: `pathcase = camelCase`. Its value is kept as written.
+
+RIDLFMT keeps legacy above-method annotations in place when moving them would
+change the method's documentation. It also leaves above-method `@success`
+annotations in place: switching to `+ success` is a schema migration, not just
+a formatting change. In particular, `+ success` requires a REST route.
 
 ## Setting in IDE
 
