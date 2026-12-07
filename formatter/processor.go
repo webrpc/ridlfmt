@@ -160,6 +160,8 @@ func (f *form) formatLine(line string) (string, error) {
 	case sectionVersion:
 		fallthrough
 	case sectionBasepath:
+		fallthrough
+	case sectionPathcase:
 		f.padding = 0
 		line = reduceSpaces(line)
 		s, c := parseAndDivideInlineComment(line)
@@ -395,6 +397,9 @@ func (f *form) parseSection(line string) {
 	case strings.HasPrefix(line, "basepath"):
 		f.section = sectionBasepath
 		f.topLvlSection = sectionBasepath
+	case strings.HasPrefix(line, "pathcase"):
+		f.section = sectionPathcase
+		f.topLvlSection = sectionPathcase
 	case strings.HasPrefix(line, "import"):
 		f.section = sectionImport
 		f.topLvlSection = sectionImport

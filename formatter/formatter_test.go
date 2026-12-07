@@ -69,6 +69,39 @@ struct GetUserRequest
 	assert.Equal(t, output, again)
 }
 
+func TestFormat_Pathcase(t *testing.T) {
+	input := `webrpc = v1
+name = example
+version = v1
+basepath=/v1
+   pathcase   =camelCase   # /v1/users/getUser
+
+service Users
+  -   GetUser(id: uint64) => (name: string)
+  - ListUsers() => (names: []string)
+  +GET /Users
+`
+	expected := `webrpc = v1
+name = example
+version = v1
+basepath = /v1
+pathcase = camelCase # /v1/users/getUser
+
+service Users
+  - GetUser(id: uint64) => (name: string)
+  - ListUsers() => (names: []string)
+    + GET    /Users
+`
+
+	output, err := Format(strings.NewReader(input), false)
+	require.NoError(t, err)
+	assert.Equal(t, expected, output)
+
+	again, err := Format(strings.NewReader(output), false)
+	require.NoError(t, err)
+	assert.Equal(t, output, again)
+}
+
 func TestFormat_MultipleRoutesKeepOrder(t *testing.T) {
 	input := `webrpc = v1
 

@@ -138,6 +138,8 @@ func TestParseSection(t *testing.T) {
 		{"webrpc = v1", sectionUnknown, sectionWebRPC},
 		{"name = foo", sectionUnknown, sectionName},
 		{"version = v1", sectionUnknown, sectionVersion},
+		{"basepath = /v1", sectionUnknown, sectionBasepath},
+		{"pathcase = camelCase", sectionUnknown, sectionPathcase},
 		{"import foo", sectionUnknown, sectionImport},
 		{"# comment", sectionUnknown, sectionComment},
 		{"enum Foo: string", sectionUnknown, sectionEnum},
@@ -189,6 +191,24 @@ func TestFormatLine_WebRPCNameVersion(t *testing.T) {
 	t.Run("missing equal sign errors", func(t *testing.T) {
 		f := &form{}
 		_, err := f.formatLine("webrpc v1")
+		require.Error(t, err)
+	})
+}
+
+func TestFormatLine_Pathcase(t *testing.T) {
+	t.Run("value is kept as written", func(t *testing.T) {
+		for _, value := range []string{"literal", "camelCase", "PascalCase", "CAMELCASE"} {
+			f := &form{}
+			line, err := f.formatLine("pathcase   =   " + value + "   # default RPC path casing")
+			require.NoError(t, err)
+			assert.Equal(t, "pathcase = "+value+" # default RPC path casing", line)
+			assert.Equal(t, sectionPathcase, f.section)
+		}
+	})
+
+	t.Run("missing equal sign errors", func(t *testing.T) {
+		f := &form{}
+		_, err := f.formatLine("pathcase camelCase")
 		require.Error(t, err)
 	})
 }

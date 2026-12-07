@@ -2,6 +2,7 @@
    name    = 		example # name of your backend app
 	version=v0.0.1 #version of your schema
   basepath   =    /v1 # shared REST route prefix
+ pathcase=literal   # casing of default RPC paths: literal, camelCase or PascalCase
 
 # bar
 enum Intent: string
