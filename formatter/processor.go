@@ -25,26 +25,25 @@ type form struct {
 	trailer []string
 }
 
-// pendingAnnotation holds an above-method annotation until we know whether
-// moving it would change the parsed method metadata or documentation.
+// pendingAnnotation keeps both spellings until we find the owning method.
 type pendingAnnotation struct {
-	old      string
-	lines    []string
-	mustStay bool
+	old     string
+	before  []string
+	lines   []string
+	success string
+	comment *comment
 }
 
 func newPendingAnnotation(tokens []string, c *comment, padding int) pendingAnnotation {
 	indent := strings.Repeat(" ", padding)
 
-	p := pendingAnnotation{
-		old:      c.appendInlineComment(indent + strings.Join(tokens, " ")),
-		mustStay: c != nil,
-	}
+	p := pendingAnnotation{old: c.appendInlineComment(indent + strings.Join(tokens, " ")), comment: c}
 	for _, t := range tokens {
-		// Legacy @success is still an annotation in webrpc v0.57. Turning
-		// it into a REST option changes its meaning and requires a route.
+		// webrpc reserves + @success. Unlike the legacy annotation,
+		// + success changes HTTP status handling and requires a route.
 		if name, _, _ := strings.Cut(t, ":"); name == "@success" {
-			p.mustStay = true
+			p.success = indent + t
+			continue
 		}
 		p.lines = append(p.lines, fmt.Sprintf("%s+ %s", indent, formatAnnotationToken(t)))
 	}
@@ -227,22 +226,15 @@ func (f *form) formatLine(line string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			// Keep inline annotations with the signature: webrpc's comment
-			// collection is line-based, including hashes in quoted values.
-			line = indent + method
-			if meta != "" && isMethodAnnotationLine(meta) {
-				line += " " + formatMethodAnnotation(meta, 0)
-				meta = ""
-			}
-			line = c.appendInlineComment(line)
+			line = c.appendInlineComment(indent + method)
 			if meta != "" {
 				line += "\n" + formatServiceMeta(meta, 4)
 			}
 			if len(f.pending) > 0 {
-				if f.keepPendingAboveMethod(c) {
-					prefix = f.pendingPrint()
-				} else {
-					line += "\n" + strings.Join(f.takePendingNew(), "\n")
+				var annotations []string
+				prefix, annotations = f.migratePending()
+				if len(annotations) > 0 {
+					line += "\n" + strings.Join(annotations, "\n")
 				}
 			}
 			if methodErrors != "" {
@@ -278,10 +270,7 @@ func (f *form) formatLine(line string) (string, error) {
 				f.comments = nil
 			}
 			p := newPendingAnnotation(tokens, c, f.padding)
-			if len(f.trailer) > 0 {
-				p.mustStay = true
-				p.old = f.trailerPrint() + p.old
-			}
+			p.before, f.trailer = f.trailer, nil
 			f.pending = append(f.pending, p)
 			return "", nil
 		}
@@ -448,11 +437,34 @@ func removeSpaces(input string) string {
 	return strings.NewReplacer(" ", "", "\t", "").Replace(input)
 }
 
-func (f *form) keepPendingAboveMethod(methodComment *comment) bool {
-	if methodComment != nil || len(f.annotationComments) > 0 || len(f.trailer) > 0 {
-		return true
+func (f *form) migratePending() (string, []string) {
+	var prefix strings.Builder
+	f.writeAnnotationComments(&prefix, "  ")
+	var lines []string
+	for i, p := range f.pending {
+		if len(p.lines) > 0 {
+			lines = append(lines, p.before...)
+		} else {
+			for _, line := range p.before {
+				prefix.WriteString(line + "\n")
+			}
+		}
+		if i == len(f.pending)-1 && len(p.lines) > 0 {
+			// Keep separating comments with the moved block, not adjacent
+			// to the next method where they could become its documentation.
+			lines = append(lines, f.trailer...)
+			f.trailer = nil
+		}
+		if p.success != "" {
+			prefix.WriteString(p.comment.appendInlineComment(p.success) + "\n")
+		} else if p.comment != nil {
+			prefix.WriteString("  " + p.comment.getString() + "\n")
+		}
+		lines = append(lines, p.lines...)
 	}
-	return slices.ContainsFunc(f.pending, func(p pendingAnnotation) bool { return p.mustStay })
+	prefix.WriteString(f.trailerPrint())
+	f.pending = nil
+	return prefix.String(), lines
 }
 
 func (f *form) pendingPrint() string {
@@ -461,13 +473,11 @@ func (f *form) pendingPrint() string {
 	}
 
 	var b strings.Builder
-	for _, c := range f.annotationComments {
-		b.WriteString("    ")
-		b.WriteString(c.getString())
-		b.WriteByte('\n')
-	}
-	f.annotationComments = nil
+	f.writeAnnotationComments(&b, "    ")
 	for _, p := range f.pending {
+		for _, line := range p.before {
+			b.WriteString(line + "\n")
+		}
 		b.WriteString(p.old + "\n")
 	}
 	f.pending = nil
@@ -475,14 +485,11 @@ func (f *form) pendingPrint() string {
 	return b.String() + f.trailerPrint()
 }
 
-func (f *form) takePendingNew() []string {
-	var lines []string
-	for _, p := range f.pending {
-		lines = append(lines, p.lines...)
+func (f *form) writeAnnotationComments(b *strings.Builder, indent string) {
+	for _, c := range f.annotationComments {
+		b.WriteString(indent + c.getString() + "\n")
 	}
-	f.pending = nil
-
-	return lines
+	f.annotationComments = nil
 }
 
 // holdComments parks comments that follow a stashed annotation, so they keep

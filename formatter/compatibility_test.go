@@ -87,7 +87,8 @@ struct Req
   - Search(q: string) # method docs
     + QUERY  /search
     + GET    /search
-  - Ping() + @note = "literal ) + #" # method docs
+  - Ping() # method docs
+    + @note = "literal ) + #"
   - Routed()
     + POST   /routed
     + success 201

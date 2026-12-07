@@ -61,10 +61,10 @@ before any aliases.
 
 The `pathcase` header key (`literal`, `camelCase` or `PascalCase`) is formatted like `basepath`: `pathcase = camelCase`. Its value is kept as written.
 
-RIDLFMT keeps legacy above-method annotations in place when moving them would
-change the method's documentation. It also leaves above-method `@success`
-annotations in place: switching to `+ success` is a schema migration, not just
-a formatting change. In particular, `+ success` requires a REST route.
+RIDLFMT moves deprecated above-method annotations and inline method annotations
+to `+ @name` or `+ @name = value` lines below the method. Above-method `@success`
+is the exception: webrpc does not accept `+ @success`, and switching to
+`+ success` manually changes HTTP behavior and requires a REST route.
 
 ## Setting in IDE
 

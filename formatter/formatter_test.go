@@ -285,10 +285,13 @@ service Users
 	expected := `webrpc = v1
 
 service Users
-    @internal @public @stringo:" a b " ## note
+  ## note
   - Get(GetUserRequest) => (GetUserResponse)
     + GET    /users/{id}
     + success 200 # ok
+    + @internal
+    + @public
+    + @stringo = " a b "
     + @auth = admin
   - Ping()
     + @deprecated = "Use PingV2 instead."
@@ -371,7 +374,7 @@ func TestFormat_AboveMethodSuccessStaysAnAnnotation(t *testing.T) {
 	for _, route := range []string{"", "    + GET    /ping\n"} {
 		const header = "webrpc = v1\n\nservice Users\n"
 		input := header + "  @internal\n  @success:\"200|201\" # statuses\n  - Ping()\n" + route
-		want := header + "    @internal\n    @success:\"200|201\" # statuses\n  - Ping()\n" + route
+		want := header + "    @success:\"200|201\" # statuses\n  - Ping()\n" + route + "    + @internal\n"
 		got, err := Format(strings.NewReader(input), false)
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
@@ -403,12 +406,15 @@ service Users
 service Users
   - Previous()
 
-    # Get documentation
-    @description:"Contact @support # for help" @internal
-    @email:user@example.com @auth:ApiKeyAuth
-    @note:"say \"@hello\" to Žan" # keep this comment
+  # Get documentation
+  # keep this comment
   - Get() # method comment
     + GET    /users
+    + @description = "Contact @support # for help"
+    + @internal
+    + @email = user@example.com
+    + @auth = ApiKeyAuth
+    + @note = "say \"@hello\" to Žan"
     + @cache = enabled
 
   - Next()
@@ -478,7 +484,7 @@ func TestFormat_AnnotationStashOrdering(t *testing.T) {
 		{
 			"comment between the annotation and the method",
 			"webrpc = v1\n\nservice Users\n  @public\n  # after\n  - Get()\n",
-			"webrpc = v1\n\nservice Users\n    @public\n    # after\n  - Get()\n",
+			"webrpc = v1\n\nservice Users\n  - Get()\n    # after\n    + @public\n",
 		},
 		{
 			"annotation block at EOF",
@@ -699,8 +705,7 @@ func TestFormat_LegacyMethodErrors(t *testing.T) {
 			output, err := Format(strings.NewReader(input), false)
 			require.NoError(t, err)
 			assert.NotContains(t, output, " errors ")
-			assert.Contains(t, output, "    @internal\n  - ")
-			assert.Contains(t, output, " # scoped errors\n    + GET    /users/{id}\n    + success 200|201\n    + error   NotFound|Unauthorized\n    + error   RateLimited\n")
+			assert.Contains(t, output, " # scoped errors\n    + GET    /users/{id}\n    + success 200|201\n    + error   NotFound|Unauthorized\n    + error   RateLimited\n    + @internal\n")
 			again, err := Format(strings.NewReader(output), false)
 			require.NoError(t, err)
 			assert.Equal(t, output, again)
