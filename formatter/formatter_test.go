@@ -102,6 +102,17 @@ service Users
 	assert.Equal(t, output, again)
 }
 
+// A misspelled header key is not accepted as the key it starts with.
+func TestFormat_MisspelledHeaderKeyRejected(t *testing.T) {
+	for _, line := range []string{"pathcasex = camelCase", "basepaths = /v1", "names = example"} {
+		input := "webrpc = v1\nname = example\nversion = v1\n" + line + "\n"
+
+		_, err := Format(strings.NewReader(input), false)
+		require.Error(t, err, line)
+		assert.ErrorContains(t, err, "unknown section", line)
+	}
+}
+
 // A value with a space is not a valid pathcase. The formatter must keep it as
 // written: joining the words would make it valid and change the served paths.
 func TestFormat_PathcaseSpacedValueKept(t *testing.T) {

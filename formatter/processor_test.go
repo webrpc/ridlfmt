@@ -159,6 +159,16 @@ func TestParseSection(t *testing.T) {
 		{"type Address: string", sectionUnknown, sectionTypeAlias},
 		{"+ @ann", sectionStruct, sectionTag},
 		{"totally unknown", sectionUnknown, sectionUnknown},
+		{"webrpc=v1", sectionUnknown, sectionWebRPC},
+		{"name\t= foo", sectionUnknown, sectionName},
+		{"pathcase", sectionUnknown, sectionPathcase},
+		{"pathcase\u00a0= camelCase", sectionUnknown, sectionPathcase},
+		{"name\u00a0= foo", sectionUnknown, sectionName},
+		{"pathcasex = camelCase", sectionUnknown, sectionUnknown},
+		{"webrpcx = v1", sectionUnknown, sectionUnknown},
+		{"names = foo", sectionUnknown, sectionUnknown},
+		{"versions = v1", sectionUnknown, sectionUnknown},
+		{"basepaths = /v1", sectionUnknown, sectionUnknown},
 	}
 
 	for _, tt := range tests {
@@ -218,6 +228,19 @@ func TestFormatLine_Pathcase(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.out, line)
 		}
+	})
+
+	t.Run("non-breaking space after the key is removed", func(t *testing.T) {
+		f := &form{}
+		line, err := f.formatLine("pathcase\u00a0=\u00a0camelCase")
+		require.NoError(t, err)
+		assert.Equal(t, "pathcase = camelCase", line)
+
+		// Inside the value it is kept, like any other character.
+		f = &form{}
+		line, err = f.formatLine("pathcase\u00a0= camel\u00a0Case")
+		require.NoError(t, err)
+		assert.Equal(t, "pathcase = camel\u00a0Case", line)
 	})
 
 	t.Run("missing equal sign errors", func(t *testing.T) {

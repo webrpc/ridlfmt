@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type form struct {
@@ -164,7 +165,7 @@ func (f *form) formatLine(line string) (string, error) {
 			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
 		}
 
-		line = fmt.Sprintf("%s = %s", removeSpaces(parts[0]), strings.TrimSpace(parts[1]))
+		line = fmt.Sprintf("%s = %s", reduceSpacesInString(parts[0]), strings.TrimSpace(parts[1]))
 
 		line = c.appendInlineComment(line)
 
@@ -396,21 +397,32 @@ func (f *form) formatLine(line string) (string, error) {
 	return prefix + line, nil
 }
 
+// isHeaderKey reports whether line is the header line of key: the key alone, or
+// the key followed by whitespace (any Unicode space) or "=". A longer word that only starts with
+// the key, such as "pathcasex", is not that header line.
+func isHeaderKey(line, key string) bool {
+	rest, ok := strings.CutPrefix(line, key)
+	if !ok {
+		return false
+	}
+	return rest == "" || rest[0] == '=' || strings.IndexFunc(rest, unicode.IsSpace) == 0
+}
+
 func (f *form) parseSection(line string) {
 	switch {
-	case strings.HasPrefix(line, "webrpc"):
+	case isHeaderKey(line, "webrpc"):
 		f.section = sectionWebRPC
 		f.topLvlSection = sectionWebRPC
-	case strings.HasPrefix(line, "name"):
+	case isHeaderKey(line, "name"):
 		f.section = sectionName
 		f.topLvlSection = sectionName
-	case strings.HasPrefix(line, "version"):
+	case isHeaderKey(line, "version"):
 		f.section = sectionVersion
 		f.topLvlSection = sectionVersion
-	case strings.HasPrefix(line, "basepath"):
+	case isHeaderKey(line, "basepath"):
 		f.section = sectionBasepath
 		f.topLvlSection = sectionBasepath
-	case strings.HasPrefix(line, "pathcase"):
+	case isHeaderKey(line, "pathcase"):
 		f.section = sectionPathcase
 		f.topLvlSection = sectionPathcase
 	case strings.HasPrefix(line, "import"):
