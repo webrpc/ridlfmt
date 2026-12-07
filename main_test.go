@@ -534,6 +534,141 @@ func TestExpandFileArgs(t *testing.T) {
 	})
 }
 
+func TestSubprocess_RIDLCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+	}{
+		{
+			name: "quoted headers imports and enum values",
+			before: `name  =  "Ops  =  Admin" # team
+import   "extra  types.ridl"
+import
+ - "other:  types.ridl"
+
+enum Region : string
+ - US="us-east"
+ - METRO="New  York"
+enum Number: int32
+ - NEG="-1"
+`,
+			after: `name = "Ops  =  Admin" # team
+import "extra  types.ridl"
+import
+  - "other:  types.ridl"
+
+enum Region: string
+  - US = "us-east"
+  - METRO = "New  York"
+enum Number: int32
+  - NEG = "-1"
+`,
+		},
+		{
+			name: "bare error messages and escaped quoted messages",
+			before: `error 1000 Missing missing HTTP 404
+error 1001 Invalid "say \" hello # there \"" # default status
+`,
+			after: `error 1000 Missing missing                   HTTP 404
+error 1001 Invalid "say \" hello # there \"" # default status
+`,
+		},
+		{
+			name: "inline metadata and literal punctuation in tags",
+			before: `type ID: string    + custom="two  words"
+enum Region: string
+ - US="us-east" + custom="a:b"
+struct Request
+ - id: ID    + custom="a:b" # field comment
+   + other=x:#frag # tag comment
+   + custom.note="a=b" # kept once
+`,
+			after: `type ID: string + custom = "two  words"
+enum Region: string
+  - US = "us-east" + custom = "a:b"
+struct Request
+  - id: ID + custom = "a:b" # field comment
+    + other = x:#frag # tag comment
+    + custom.note = "a=b" # kept once
+`,
+		},
+		{
+			name: "proxy alternate argument separators and inline options",
+			before: `service Example
+ -  proxy   ContactsService.GetContact
+ - Search(q:string | limit?:uint32) + QUERY /search # method comment
+ - List(page:uint32 size:uint32)
+ - Create(name:string) + success 201
+    + POST /items
+ - Fetch(id:uint64) + error NotFound
+`,
+			after: `service Example
+  - proxy ContactsService.GetContact
+  - Search(q: string, limit?: uint32) # method comment
+    + QUERY  /search
+  - List(page: uint32, size: uint32)
+  - Create(name: string)
+    + POST   /items
+    + success 201
+  - Fetch(id: uint64)
+    + error   NotFound
+`,
+		},
+		{
+			name: "annotation migration keeps inline comments on each annotation",
+			before: `service Example
+  @deprecated:Pong
+  @auth:ApiKeyAuth @whodsa:"J    W    T" ## dadsadadsa
+  - Ping()
+  - Status() => (status: bool) + @public # annotation comment
+    + @note:two   words
+    + @label:"two   words"
+`,
+			after: `service Example
+  - Ping()
+    + @deprecated = Pong
+    + @auth = ApiKeyAuth
+    + @whodsa = "J    W    T" ## dadsadadsa
+  - Status() => (status: bool)
+    + @public # annotation comment
+    + @note = "two words"
+    + @label = "two   words"
+`,
+		},
+		{
+			name: "reserved success stays above while ordinary annotations move",
+			before: `service Example
+  @success:201 @internal # belongs to internal
+  - Ping()
+  @public @success:204 # belongs to success
+  - Status()
+`,
+			after: `service Example
+    @success:201
+  - Ping()
+    + @internal # belongs to internal
+    @success:204 # belongs to success
+  - Status()
+    + @public
+`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "schema.ridl")
+			require.NoError(t, os.WriteFile(path, []byte(tc.before), 0600))
+			formatFile := func() string {
+				t.Helper()
+				_, stderr, code := runMainSubprocess(t, []string{"-w", path}, "", false)
+				require.Equal(t, 0, code, stderr)
+				formatted, err := os.ReadFile(path)
+				require.NoError(t, err)
+				return string(formatted)
+			}
+			require.Equal(t, tc.after, formatFile())
+			assert.Equal(t, tc.after, formatFile(), "second pass should leave the file unchanged")
+		})
+	}
+}
+
 const testInput string = `
       webrpc    =    v1    # version of webrpc schema format (ridl or json)
    name    = 		example # name of your backend app
