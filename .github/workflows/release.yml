@@ -28,3 +28,19 @@ jobs:
           args: release -f .github/.goreleaser.yml --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log into Github registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Docker build
+        run: |
+          docker build --build-arg VERSION=${GITHUB_REF##*/} -t ghcr.io/webrpc/ridlfmt:${GITHUB_REF##*/} -t ghcr.io/webrpc/ridlfmt:latest .
+          docker push ghcr.io/webrpc/ridlfmt:${GITHUB_REF##*/}
+          docker push ghcr.io/webrpc/ridlfmt:latest

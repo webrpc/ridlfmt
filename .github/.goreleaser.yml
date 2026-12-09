@@ -1,3 +1,6 @@
+# See documentation at https://goreleaser.com/customization/build.
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+
 version: 2
 
 project_name: ridlfmt
@@ -19,11 +22,63 @@ builds:
       - -s -w -X main.version=v{{.Version}}
 
 archives:
-  - formats: [binary]
+  - id: ridlfmt
+    ids:
+      - ridlfmt
+    formats: [binary]
     name_template: "{{ .Binary }}.{{ .Os }}-{{ .Arch }}"
 
 checksum:
   name_template: checksums.txt
 
+release:
+  replace_existing_artifacts: true
+  # Overwrite notes typed in the GitHub UI, so header/footer always apply.
+  mode: replace
+  header: |
+    ## Go mod tool
+    ```
+    go get -tool github.com/webrpc/ridlfmt@v{{.Version}}
+    ```
+  footer: |
+    ## Docker
+    ```
+    docker pull ghcr.io/webrpc/ridlfmt:v{{.Version}}
+    ```
+
+    Example: `docker run -v $PWD:$PWD -w $PWD ghcr.io/webrpc/ridlfmt:v{{.Version}} -w api.ridl`
+
+    ## Homebrew
+    ```
+    brew install webrpc/tap/ridlfmt
+    ```
+
+    ## Build from source
+    ```
+    CGO_ENABLED=0 go install -ldflags="-s -w -X main.version=v{{.Version}}" github.com/webrpc/ridlfmt@v{{.Version}}
+    ```
+
+    ## Download binaries
+    macOS: [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.darwin-amd64), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.darwin-arm64) (Apple Silicon)
+    Linux: [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.linux-amd64), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.linux-arm64)
+    Windows: [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.windows-amd64.exe), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.windows-arm64.exe)
+
 changelog:
   use: github-native
+  sort: asc
+
+brews:
+  - name: ridlfmt
+    ids:
+      - ridlfmt
+    repository:
+      owner: webrpc
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    commit_author:
+      name: goreleaserbot
+      email: bot@goreleaser.com
+    commit_msg_template: "Brew formula update for {{ .ProjectName }} version {{ .Tag }}"
+    homepage: "https://github.com/webrpc/ridlfmt"
+    description: "formatter for webrpc RIDL schema files"
+    license: "MIT"
