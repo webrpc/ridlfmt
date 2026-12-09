@@ -160,7 +160,7 @@ service Users
 	assert.Equal(t, output, again)
 }
 
-func TestFormat_MultipleRoutesKeepOrder(t *testing.T) {
+func TestFormat_MultipleRoutesKeepOrderWithinVerb(t *testing.T) {
 	input := `webrpc = v1
 
 service Intents
@@ -370,24 +370,29 @@ service Users
 }
 
 func TestFormat_AboveMethodSuccessMigration(t *testing.T) {
-	tests := []struct {
-		name, annotations, options string
+	for _, tc := range []struct {
+		name, annotation, method, options, wantAnnotation, wantOptions string
 	}{
-		{"success after annotation", "  @internal\n  @success:200\n", "    + GET    /ping\n    + success 200\n    + @internal\n"},
-		{"success before annotation", "  @success:200\n  @internal\n", "    + GET    /ping\n    + success 200\n    + @internal\n"},
-		{"success on same line", "  @internal @success:200 @public\n", "    + GET    /ping\n    + success 200\n    + @internal\n    + @public\n"},
-		{"quoted success codes", "  @success:\"200|201\" # statuses\n", "    + GET    /ping\n    + success 200|201 # statuses\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			input := "webrpc = v1\n\nservice Users\n" + tt.annotations + "  - Ping()\n    + GET    /ping\n"
-			expected := "webrpc = v1\n\nservice Users\n  - Ping()\n" + tt.options
-			output, err := Format(strings.NewReader(input), false)
+		{"routed", `@success:"200|201" # statuses`, "- Ping()", "    + GET /ping\n", "", "    + GET    /ping\n    + success 200|201 # statuses\n"},
+		{"inline route", "@success:201", "- Ping() + POST /ping", "", "", "    + POST   /ping\n    + success 201\n"},
+		{"unrouted", "@success:201", "- Ping()", "", "    @success:201\n", ""},
+		{"existing success", "@success:201", "- Ping()", "    + GET /ping\n    + success 202\n", "    @success:201\n", "    + GET    /ping\n    + success 202\n"},
+		{"invalid status", "@success:404", "- Ping()", "    + GET /ping\n", "    @success:404\n", "    + GET    /ping\n"},
+		{"duplicate allowed status", "@success:200|200", "- Ping()", "    + GET /ping\n", "    @success:200|200\n", "    + GET    /ping\n"},
+		{"bodyless status on empty response", "@success:204", "- Ping()", "    + GET /ping\n", "", "    + GET    /ping\n    + success 204\n"},
+		{"bodyless status on method with outputs", "@success:204", "- Ping() => (ok: bool)", "    + GET /ping\n", "    @success:204\n", "    + GET    /ping\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const header = "service Users\n"
+			input := header + "  @internal\n  " + tc.annotation + "\n  " + tc.method + "\n" + tc.options
+			wantMethod, _, _ := strings.Cut(tc.method, " + ")
+			want := header + tc.wantAnnotation + "  " + wantMethod + "\n" + tc.wantOptions + "    + @internal\n"
+			got, err := Format(strings.NewReader(input), false)
 			require.NoError(t, err)
-			assert.Equal(t, expected, output)
-			again, err := Format(strings.NewReader(output), false)
+			assert.Equal(t, want, got)
+			again, err := Format(strings.NewReader(got), false)
 			require.NoError(t, err)
-			assert.Equal(t, output, again)
+			assert.Equal(t, got, again)
 		})
 	}
 }
@@ -491,7 +496,7 @@ func TestFormat_AnnotationStashOrdering(t *testing.T) {
 		{
 			"comment between the annotation and the method",
 			"webrpc = v1\n\nservice Users\n  @public\n  # after\n  - Get()\n",
-			"webrpc = v1\n\nservice Users\n  - Get()\n    + @public\n    # after\n",
+			"webrpc = v1\n\nservice Users\n  - Get()\n    # after\n    + @public\n",
 		},
 		{
 			"annotation block at EOF",

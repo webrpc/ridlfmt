@@ -25,25 +25,32 @@ type form struct {
 	trailer []string
 }
 
-// pendingAnnotation holds above-method annotations until the following line
-// tells us whether they belong to a service method (migrated to `+ @...`
-// lines below it) or not (flushed in the old form).
+// pendingAnnotation keeps both spellings until we find the owning method.
 type pendingAnnotation struct {
-	old   string
-	lines []string
+	old     string
+	before  []string
+	lines   []string
+	success string
 }
 
 func newPendingAnnotation(tokens []string, c *comment, padding int) pendingAnnotation {
 	indent := strings.Repeat(" ", padding)
 
-	p := pendingAnnotation{
-		old: c.appendInlineComment(indent + strings.Join(tokens, " ")),
+	p := pendingAnnotation{old: c.appendInlineComment(indent + strings.Join(tokens, " "))}
+	for i, t := range tokens {
+		// The source line's inline comment belongs to its last annotation.
+		var inline *comment
+		if i == len(tokens)-1 {
+			inline = c
+		}
+		// Keep @success above the signature until orderMethodBlocks can
+		// check whether the formatted method can declare + success.
+		if name, _, _ := strings.Cut(t, ":"); name == "@success" {
+			p.success = inline.appendInlineComment(indent + t)
+			continue
+		}
+		p.lines = append(p.lines, inline.appendInlineComment(indent+"+ "+formatAnnotationToken(t)))
 	}
-	for _, t := range tokens {
-		p.lines = append(p.lines, fmt.Sprintf("%s+ %s", indent, formatAnnotationToken(t)))
-	}
-	// An inline comment on the source line belongs to its last annotation.
-	p.lines[len(p.lines)-1] = c.appendInlineComment(p.lines[len(p.lines)-1])
 
 	return p
 }
@@ -57,8 +64,6 @@ func (f *form) processLines(inputFile io.Reader) (string, error) {
 	var err error
 
 	for scanner.Scan() {
-		pendingBefore := len(f.pending) > 0
-
 		line, err = f.formatLine(scanner.Text())
 		if err != nil {
 			return "", fmt.Errorf("format: %w", err)
@@ -68,11 +73,7 @@ func (f *form) processLines(inputFile io.Reader) (string, error) {
 			return "", fmt.Errorf("unknown section")
 		}
 
-		// formatLine moved the stashed annotations below the method line.
-		migrated := pendingBefore && len(f.pending) == 0
-
-		// Comments after a stashed annotation wait with it; the annotation may
-		// still move below the method it belongs to.
+		// Keep comments and blank lines interleaved with a pending annotation block.
 		if len(f.pending) > 0 && f.section == sectionComment {
 			f.holdComments()
 		}
@@ -112,14 +113,8 @@ func (f *form) processLines(inputFile io.Reader) (string, error) {
 		stashed := f.section == sectionAnnotation && f.topLvlSection == sectionService
 		if !stashed && f.section != sectionComment && f.section != sectionError {
 			output.WriteString(f.commentsPrint())
-			if migrated {
-				output.WriteString(line + "\n")
-				output.WriteString(f.trailerPrint())
-			} else {
-				output.WriteString(f.pendingPrint())
-
-				output.WriteString(line + "\n")
-			}
+			output.WriteString(f.pendingPrint())
+			output.WriteString(line + "\n")
 		}
 
 		prevSec = f.section
@@ -154,227 +149,123 @@ func (f *form) formatLine(line string) (string, error) {
 	f.parseSection(line)
 
 	switch f.section {
-	case sectionPathcase:
-		// Unlike the keys below, only the whitespace around the value is removed.
-		// Removing it inside would turn an invalid value such as "camel Case"
-		// into a valid one and change the paths the schema serves.
+	case sectionWebRPC, sectionName, sectionVersion, sectionBasepath, sectionPathcase:
 		f.padding = 0
 		s, c := parseAndDivideInlineComment(line)
-		parts := strings.Split(s, "=")
-		if len(parts) != 2 {
-			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
+		key, value, ok := strings.Cut(s, "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !ok || (!strings.HasPrefix(value, `"`) && strings.Contains(value, "=")) {
+			return "", fmt.Errorf("unexpected header assignment: %s", line)
 		}
-		if len(strings.Fields(parts[0])) != 1 {
-			return "", fmt.Errorf("unexpected header key %q: %s", strings.TrimSpace(parts[0]), line)
+		if len(strings.Fields(key)) != 1 {
+			return "", fmt.Errorf("unexpected header key %q: %s", key, line)
 		}
-
-		line = fmt.Sprintf("%s = %s", reduceSpacesInString(parts[0]), strings.TrimSpace(parts[1]))
-
-		line = c.appendInlineComment(line)
-
-	case sectionWebRPC:
-		fallthrough
-	case sectionName:
-		fallthrough
-	case sectionVersion:
-		fallthrough
-	case sectionBasepath:
-		f.padding = 0
-		line = reduceSpaces(line)
-		s, c := parseAndDivideInlineComment(line)
-		parts := strings.Split(s, "=")
-		if len(parts) != 2 {
-			return "", fmt.Errorf("unexpected amount of parts=(%d) %s", len(parts), line)
-		}
-		if len(strings.Fields(parts[0])) != 1 {
-			return "", fmt.Errorf("unexpected header key %q: %s", strings.TrimSpace(parts[0]), line)
-		}
-
-		line = fmt.Sprintf("%s = %s", removeSpaces(parts[0]), removeSpaces(parts[1]))
-
-		line = c.appendInlineComment(line)
+		line = c.appendInlineComment(key + " = " + value)
 
 	case sectionComment:
 		f.comments = append(f.comments, parseComment(line))
 	case sectionTypeAlias:
-		s, c := parseAndDivideInlineComment(line)
+		s, meta := splitInlineMeta(line)
+		s, c := parseAndDivideInlineComment(s)
 		name, typ, ok := strings.Cut(strings.TrimPrefix(s, "type"), ":")
 		if !ok || strings.TrimSpace(name) == "" || strings.TrimSpace(typ) == "" {
 			return "", fmt.Errorf("wrong type alias format: %s", line)
 		}
 		f.padding = 0
-		line = c.appendInlineComment("type " + strings.TrimSpace(name) + ": " + removeSpaces(typ))
+		line = c.appendInlineComment(appendMetadata("type "+strings.TrimSpace(name)+": "+removeSpaces(typ), meta))
 	case sectionEnum:
 		f.padding = 0
-		line = reduceSpaces(line)
-		parts := strings.Split(line, ":")
-		if len(parts) == 2 {
-			p1 := strings.TrimSpace(parts[0])
-			p2 := strings.TrimSpace(parts[1])
-			line = fmt.Sprintf("%s: %s", p1, p2)
+		s, c := parseAndDivideInlineComment(line)
+		if name, typ, ok := strings.Cut(s, ":"); ok {
+			s = reduceSpacesInString(name) + ": " + strings.TrimSpace(typ)
+		} else {
+			s = reduceSpacesInString(s)
 		}
+		line = c.appendInlineComment(s)
 	case sectionStruct:
 		f.padding = 0
 		line = reduceSpaces(line)
-	case sectionService:
-		f.padding = 0
-		line = reduceSpaces(line)
-	case sectionImport:
-		f.padding = 0
-		line = reduceSpaces(line)
-	case sectionError:
+	case sectionService, sectionImport:
 		f.padding = 0
 		s, c := parseAndDivideInlineComment(line)
-		partsLine := strings.Split(s, `"`)
-
-		if len(partsLine) != 3 {
-			return "", fmt.Errorf("wrong error format line=(%s)", line)
+		if end := strings.IndexFunc(s, unicode.IsSpace); end >= 0 {
+			s = s[:end] + " " + strings.TrimSpace(s[end:])
 		}
-
-		partsLine[0] = strings.TrimSpace(partsLine[0])
-		partsLine[0] = reduceSpaces(partsLine[0])
-
-		partsBegin := strings.Split(partsLine[0], " ")
-		if len(partsBegin) != 3 {
-			return "", fmt.Errorf("wrong error format line=(%s)", line)
-		}
-
-		code, err := strconv.Atoi(partsBegin[1])
+		line = c.appendInlineComment(s)
+	case sectionError:
+		f.padding = 0
+		e, err := parseErrorLine(line)
 		if err != nil {
-			return "", fmt.Errorf("strconv error code: %w", err)
+			return "", err
 		}
-
-		errorEnding := reduceSpaces(strings.TrimSpace(partsLine[2]))
-		httpPart := strings.TrimSpace(strings.Split(errorEnding, "#")[0])
-
-		// The HTTP status is optional; webrpc defaults it to 400.
-		var httpCode int
-		if httpPart != "" {
-			partsEnd := strings.Split(httpPart, " ")
-			if len(partsEnd) != 2 {
-				return "", fmt.Errorf("wrong format of end of an error =(%s)", errorEnding)
-			}
-
-			httpCode, err = strconv.Atoi(partsEnd[1])
-			if err != nil {
-				return "", fmt.Errorf("strconv http code: %w", err)
-			}
-		}
-
-		e := ridlError{
-			code:          code,
-			name:          partsBegin[2],
-			description:   partsLine[1],
-			httpCode:      httpCode,
-			inlineComment: c,
-		}
-
 		f.errors = append(f.errors, e)
 	case sectionField:
 		f.padding = 2
-		line = reduceSpaces(line)
+		indent := strings.Repeat(" ", f.padding)
 		switch f.topLvlSection {
-		case sectionEnum:
-			s, c := parseAndDivideInlineComment(line)
-			p := strings.TrimSpace(strings.Split(strings.TrimSpace(s), "-")[1])
-			line = fmt.Sprintf("%s- %s", strings.Repeat(" ", f.padding), p)
-			line = c.appendInlineComment(line)
-		case sectionStruct:
-			s, c := parseAndDivideInlineComment(line)
-			parts := strings.Split(s, ":")
-			p1 := strings.TrimSpace(strings.Split(strings.TrimSpace(parts[0]), "-")[1])
-			p2 := strings.TrimSpace(parts[1])
-			line = fmt.Sprintf("%s- %s: %s", strings.Repeat(" ", f.padding), p1, p2)
-			line = c.appendInlineComment(line)
+		case sectionEnum, sectionStruct:
+			s, meta := splitInlineMeta(line)
+			s, c := parseAndDivideInlineComment(s)
+			body := strings.TrimSpace(strings.TrimPrefix(s, "-"))
+			if f.topLvlSection == sectionEnum {
+				if name, value, ok := strings.Cut(body, "="); ok {
+					body = strings.TrimSpace(name) + " = " + strings.TrimSpace(value)
+				}
+			} else {
+				name, typ, ok := strings.Cut(body, ":")
+				if !ok {
+					return "", fmt.Errorf("wrong struct field format: %s", line)
+				}
+				body = strings.TrimSpace(name) + ": " + reduceSpacesInString(typ)
+			}
+			line = c.appendInlineComment(appendMetadata(indent+"- "+body, meta))
 		case sectionService:
 			s, c := parseAndDivideInlineComment(line)
+			s, meta := splitInlineMeta(s)
 			s, methodErrors, err := splitMethodErrors(s)
 			if err != nil {
 				return "", err
 			}
-			parts := strings.Split(s, "=>")
-			p1 := strings.TrimSpace(parts[0])
-
-			methodName := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.Split(p1, "(")[0]), "-"))
-			methodName, isStreamInput := strings.CutPrefix(methodName, "stream ")
-			methodName = removeSpaces(methodName)
-
-			if isStreamInput {
-				methodName = "stream " + methodName
-			}
-
-			inArgs, err := formatMethodArguments(p1)
+			method, err := formatMethodSignature(s)
 			if err != nil {
-				return line, err
+				return "", err
 			}
-
-			line = fmt.Sprintf("%s- %s(%s)", strings.Repeat(" ", f.padding), methodName, inArgs)
-
-			if len(parts) == 2 {
-				p2 := strings.TrimSpace(parts[1])
-				_, stream := strings.CutPrefix(p2, "stream")
-				outArgs, err := formatMethodArguments(p2)
-				if err != nil {
-					return line, err
+			if meta != "" && isMethodAnnotationLine(meta) {
+				line = indent + method + "\n" + c.appendInlineComment(formatMethodAnnotation(meta, 4))
+			} else {
+				line = c.appendInlineComment(indent + method)
+				if meta != "" {
+					line += "\n" + formatServiceMeta(meta, 4)
 				}
-
-				line += " => "
-				if stream {
-					line += "stream "
-				}
-
-				line += "(" + outArgs + ")"
 			}
-
-			line = c.appendInlineComment(line)
-
 			if len(f.pending) > 0 {
-				prefix = f.annotationCommentsPrint(2)
-				line += "\n" + strings.Join(f.takePendingNew(), "\n")
+				var annotations []string
+				prefix, annotations = f.migratePending()
+				if len(annotations) > 0 {
+					line += "\n" + strings.Join(annotations, "\n")
+				}
 			}
 			if methodErrors != "" {
 				line += "\n" + formatMethodOption("error", methodErrors, 4)
 			}
 		case sectionImport:
 			s, c := parseAndDivideInlineComment(line)
-			parts := strings.Split(s, ":")
-			if len(parts) == 2 {
-				p1 := strings.TrimSpace(parts[0])
-				p2 := strings.TrimSpace(parts[1])
-				s = fmt.Sprintf("%s: %s", p1, p2)
+			body := strings.TrimSpace(strings.TrimPrefix(s, "-"))
+			if !strings.HasPrefix(body, `"`) {
+				if file, member, ok := strings.Cut(body, ":"); ok {
+					body = strings.TrimSpace(file) + ": " + strings.TrimSpace(member)
+				}
 			}
-
-			line = fmt.Sprintf("%s%s", strings.Repeat(" ", f.padding), s)
-			line = c.appendInlineComment(line)
+			line = c.appendInlineComment(indent + "- " + body)
 		default:
 			return "", fmt.Errorf("wrong top level for field %s", line)
 		}
 	case sectionTag:
 		f.padding = 4
-		s, c := parseAndDivideInlineComment(line)
-		parts := strings.Split(s, "=")
-		if len(parts) == 2 {
-			p1 := reduceSpaces(strings.TrimSpace(parts[0]))
-			p2 := strings.TrimSpace(parts[1])
-			line = fmt.Sprintf("%s = %s", p1, p2)
-		}
-
-		line = fmt.Sprintf("%s%s", strings.Repeat(" ", f.padding), line)
-		line = c.appendInlineComment(line)
-	case sectionRoute:
+		line = strings.Repeat(" ", f.padding) + formatMetadata(line)
+	case sectionRoute, sectionMethodOption, sectionMethodAnnotation:
 		f.padding = 4
-		s, c := parseAndDivideInlineComment(line)
-		parts := strings.Fields(strings.TrimPrefix(s, "+"))
-		line = fmt.Sprintf("%s+ %-6s %s", strings.Repeat(" ", f.padding), parts[0], parts[1])
-		line = c.appendInlineComment(line)
-	case sectionMethodOption:
-		f.padding = 4
-		s, c := parseAndDivideInlineComment(line)
-		name, value, _ := parseMethodOption(s)
-		line = c.appendInlineComment(formatMethodOption(name, value, f.padding))
-	case sectionMethodAnnotation:
-		f.padding = 4
-		line = formatMethodAnnotation(line, f.padding)
+		line = formatServiceMeta(line, f.padding)
 	case sectionAnnotation:
 		f.padding = 4
 		s, c := parseAndDivideInlineComment(line)
@@ -386,18 +277,15 @@ func (f *form) formatLine(line string) (string, error) {
 				f.annotationComments = append(f.annotationComments, f.comments...)
 				f.comments = nil
 			}
-			f.pending = append(f.pending, newPendingAnnotation(tokens, c, f.padding))
+			p := newPendingAnnotation(tokens, c, f.padding)
+			p.before, f.trailer = f.trailer, nil
+			f.pending = append(f.pending, p)
 			return "", nil
 		}
 
 		line = fmt.Sprintf("%s%s", strings.Repeat(" ", f.padding), strings.Join(tokens, " "))
 		line = c.appendInlineComment(line)
 	default:
-	}
-
-	if f.section != sectionComment {
-		s, c := parseAndDivideInlineComment(line)
-		line = c.appendInlineComment(s)
 	}
 
 	return prefix + line, nil
@@ -488,15 +376,13 @@ func (f *form) errorsPrint() string {
 
 	var lines string
 	for i, err := range f.errors {
-		line := fmt.Sprintf("error %-*d %-*s \"%s\"",
-			codeLen,
-			err.code,
-			nameLen,
-			err.name,
-			err.description,
-		)
-		if err.httpCode != 0 {
-			line += fmt.Sprintf("%s HTTP %-*d", strings.Repeat(" ", descLen-len(err.description)), httpLen, err.httpCode)
+		message := err.description
+		if !err.bareMessage {
+			message = `"` + message + `"`
+		}
+		line := fmt.Sprintf("error %-*d %-*s %s", codeLen, err.code, nameLen, err.name, message)
+		if err.hasHTTP {
+			line += fmt.Sprintf("%s HTTP %-*d", strings.Repeat(" ", descLen-len(message)), httpLen, err.httpCode)
 		}
 		lines += line
 
@@ -559,84 +445,32 @@ func removeSpaces(input string) string {
 	return strings.NewReplacer(" ", "", "\t", "").Replace(input)
 }
 
-func formatMethodArguments(s string) (string, error) {
-	content, err := extractFromParenthesis(s)
-	if err != nil {
-		return "", fmt.Errorf("extract from parenthesis: %w", err)
-	}
-
-	args := splitArguments(content)
-	for i, a := range args {
-		p := strings.Split(a, ":")
-		switch len(p) {
-		case 1:
-			args[i] = p[0]
-		case 2:
-			args[i] = fmt.Sprintf("%s: %s", p[0], p[1])
-		default:
-			return "", fmt.Errorf("wrong parameter values")
-		}
-	}
-
-	return strings.Join(args, ", "), nil
-}
-
-func extractFromParenthesis(s string) (string, error) {
-	start := strings.Index(s, "(")
-	end := strings.LastIndex(s, ")")
-	if start == -1 || end == -1 {
-		return "", fmt.Errorf("missing '(' or ')'")
-	}
-
-	return strings.TrimSpace(s[start+1 : end]), nil
-}
-
-func splitArguments(s string) []string {
-	s = removeSpaces(strings.TrimSpace(s))
-	var parts []string
-	var ic, im int
-
-	for len(s) != 0 {
-		ic = strings.Index(s, ",")
-		im = strings.Index(s, "map<")
-
-		if ic < im || im == -1 {
-			p := strings.SplitN(s, ",", 2)
-			if len(p) == 2 {
-				s = p[1]
-				parts = append(parts, p[0])
-			} else {
-				parts = append(parts, s)
-				break
-			}
+func (f *form) migratePending() (string, []string) {
+	var prefix strings.Builder
+	f.writeAnnotationComments(&prefix, "  ")
+	var lines []string
+	for i, p := range f.pending {
+		if len(p.lines) > 0 {
+			lines = append(lines, p.before...)
 		} else {
-			s = removeSpaces(s)
-			c, more := findComma(ic, s)
-			if more {
-				parts = append(parts, s[:c])
-				s = s[c+1:]
-			} else {
-				parts = append(parts, s)
-				s = ""
+			for _, line := range p.before {
+				prefix.WriteString(line + "\n")
 			}
 		}
-	}
-
-	return parts
-}
-
-func findComma(ic int, s string) (int, bool) {
-	c := strings.Index(s[ic+1:], ",")
-	m := strings.Index(s[ic+1:], "map<")
-	if c < m || m == -1 {
-		if c == -1 {
-			return c + ic + 1, false
+		if i == len(f.pending)-1 && len(p.lines) > 0 {
+			// Keep separating comments with the moved block, not adjacent
+			// to the next method where they could become its documentation.
+			lines = append(lines, f.trailer...)
+			f.trailer = nil
 		}
-
-		return c + ic + 1, true
+		if p.success != "" {
+			prefix.WriteString(p.success + "\n")
+		}
+		lines = append(lines, p.lines...)
 	}
-
-	return findComma(ic+c+1, s)
+	prefix.WriteString(f.trailerPrint())
+	f.pending = nil
+	return prefix.String(), lines
 }
 
 func (f *form) pendingPrint() string {
@@ -645,8 +479,11 @@ func (f *form) pendingPrint() string {
 	}
 
 	var b strings.Builder
-	b.WriteString(f.annotationCommentsPrint(4))
+	f.writeAnnotationComments(&b, "    ")
 	for _, p := range f.pending {
+		for _, line := range p.before {
+			b.WriteString(line + "\n")
+		}
 		b.WriteString(p.old + "\n")
 	}
 	f.pending = nil
@@ -654,25 +491,11 @@ func (f *form) pendingPrint() string {
 	return b.String() + f.trailerPrint()
 }
 
-// Comments preceding an annotation block stay above the destination method.
-// If the block has no following method, they retain the old indentation.
-func (f *form) annotationCommentsPrint(padding int) string {
-	var b strings.Builder
+func (f *form) writeAnnotationComments(b *strings.Builder, indent string) {
 	for _, c := range f.annotationComments {
-		b.WriteString(strings.Repeat(" ", padding) + c.getString() + "\n")
+		b.WriteString(indent + c.getString() + "\n")
 	}
 	f.annotationComments = nil
-	return b.String()
-}
-
-func (f *form) takePendingNew() []string {
-	var lines []string
-	for _, p := range f.pending {
-		lines = append(lines, p.lines...)
-	}
-	f.pending = nil
-
-	return lines
 }
 
 // holdComments parks comments that follow a stashed annotation, so they keep
@@ -807,6 +630,14 @@ func splitMethodAnnotations(body string) []string {
 		name := body[:i]
 		rest := strings.TrimLeft(body[i:], " \t")
 		if rest != "" && (rest[0] == ':' || rest[0] == '=') {
+			if rest[0] == ':' {
+				value := strings.TrimSpace(rest[1:])
+				if !strings.HasPrefix(value, `"`) {
+					// The old below-method parser collapsed whitespace in
+					// bare colon values before exposing them to generators.
+					rest = ":" + reduceSpacesInString(value)
+				}
+			}
 			tokens = append(tokens, "@"+name+rest)
 
 			break
@@ -890,6 +721,21 @@ var routeVerbs = []string{"GET", "QUERY", "POST", "PUT", "PATCH", "DELETE"}
 func isRouteLine(line string) bool {
 	parts := strings.Fields(strings.TrimPrefix(line, "+"))
 	return len(parts) >= 2 && slices.Contains(routeVerbs, parts[0]) && strings.HasPrefix(parts[1], "/")
+}
+
+func formatServiceMeta(line string, padding int) string {
+	if isMethodAnnotationLine(line) {
+		return formatMethodAnnotation(line, padding)
+	}
+	s, c := parseAndDivideInlineComment(line)
+	if isRouteLine(s) {
+		parts := strings.Fields(strings.TrimPrefix(s, "+"))
+		return c.appendInlineComment(fmt.Sprintf("%s+ %-6s %s", strings.Repeat(" ", padding), parts[0], parts[1]))
+	}
+	if name, value, ok := parseMethodOption(s); ok {
+		return c.appendInlineComment(formatMethodOption(name, value, padding))
+	}
+	return strings.Repeat(" ", padding) + formatMetadata(line)
 }
 
 // isMethodAnnotationLine matches a method's `+ @name[ = value]` meta-line.

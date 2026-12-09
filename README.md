@@ -69,9 +69,18 @@ service Intents
       + POST /Intents/CommitIntent     # backward-compatible with pre-REST API route.
 ```
 
-RIDLFMT normalizes the route to `    + POST /intents/{intentId}` and keeps the routes in their written order.
+RIDLFMT sorts routes by verb: `GET`, `QUERY`, `POST`, `PUT`, `PATCH`, `DELETE`.
+Routes with the same verb keep their written order. webrpc uses the first
+route in the formatted schema as the generated client's canonical route.
 
 The `pathcase` header key (`literal`, `camelCase` or `PascalCase`) is formatted like `basepath`: `pathcase = camelCase`. Its value is kept as written.
+
+RIDLFMT moves deprecated above-method annotations and inline method annotations
+to `+ @name` or `+ @name = value` lines below the method. Legacy `@success:201`
+becomes `+ success 201` below a method with a REST route, unless the method
+already declares `+ success`. This sets the default HTTP success status.
+Without a REST route, the legacy annotation stays above the method. For
+`204` and `205`, automatic migration also requires a signature with no outputs.
 
 ## Setting in IDE
 
