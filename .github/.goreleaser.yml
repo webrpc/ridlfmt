@@ -36,32 +36,22 @@ release:
   # Overwrite notes typed in the GitHub UI, so header/footer always apply.
   mode: replace
   header: |
-    ## Go mod tool
-    ```
+    ## Install
+    ```sh
+    # Go tool (pinned in go.mod), run with: go tool ridlfmt
     go get -tool github.com/webrpc/ridlfmt@v{{.Version}}
-    ```
-  footer: |
-    ## Docker
-    ```
-    docker pull ghcr.io/webrpc/ridlfmt:v{{.Version}}
-    ```
 
-    Example: `docker run -v $PWD:$PWD -w $PWD ghcr.io/webrpc/ridlfmt:v{{.Version}} -w api.ridl`
+    # Go install
+    go install -ldflags="-s -w -X main.version=v{{.Version}}" github.com/webrpc/ridlfmt@v{{.Version}}
 
-    ## Homebrew
-    ```
+    # Homebrew
     brew install webrpc/tap/ridlfmt
+
+    # Docker
+    docker run -v $PWD:$PWD -w $PWD ghcr.io/webrpc/ridlfmt:v{{.Version}} -w api.ridl
     ```
 
-    ## Build from source
-    ```
-    CGO_ENABLED=0 go install -ldflags="-s -w -X main.version=v{{.Version}}" github.com/webrpc/ridlfmt@v{{.Version}}
-    ```
-
-    ## Download binaries
-    macOS: [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.darwin-amd64), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.darwin-arm64) (Apple Silicon)
-    Linux: [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.linux-amd64), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.linux-arm64)
-    Windows: [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.windows-amd64.exe), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.windows-arm64.exe)
+    Binaries: macOS [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.darwin-arm64), [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.darwin-amd64) · Linux [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.linux-amd64), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.linux-arm64) · Windows [amd64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.windows-amd64.exe), [arm64](https://github.com/webrpc/ridlfmt/releases/download/v{{.Version}}/ridlfmt.windows-arm64.exe)
 
 changelog:
   use: github-native
