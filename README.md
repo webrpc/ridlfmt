@@ -24,6 +24,20 @@ You can install RIDLFMT using `go install`:
 go install github.com/webrpc/ridlfmt@latest
 ```
 
+Homebrew:
+
+```bash
+brew install webrpc/tap/ridlfmt
+```
+
+Docker:
+
+```bash
+docker run -v $PWD:$PWD -w $PWD ghcr.io/webrpc/ridlfmt -w api.ridl
+```
+
+Prebuilt binaries are on the [releases page](https://github.com/webrpc/ridlfmt/releases).
+
 ## Formatting files and directories
 
 Like `gofmt`, RIDLFMT prints formatted output by default. Use `-w` to update
